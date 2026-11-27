@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
   acceptInvite,
-  countGrantedPermissions,
+  countGroupPolicies,
   createGroup,
   CURRENT_CLOUD_ID,
   declineInvite,
@@ -39,10 +39,10 @@ const GROUP_COLUMNS = [
   },
   {
     key: "permissions",
-    header: "Resource Access",
+    header: "Access",
     render: (row: Group) => {
-      const count = countGrantedPermissions(row);
-      return count === 0 ? "No access granted" : `${count} resource${count === 1 ? "" : "s"}`;
+      const count = countGroupPolicies(row);
+      return count === 0 ? "No access granted" : `${count} polic${count === 1 ? "y" : "ies"}`;
     },
   },
 ];

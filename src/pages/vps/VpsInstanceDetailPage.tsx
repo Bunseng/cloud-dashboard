@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Clock, Globe, Info, Maximize2, RefreshCw, Wrench } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  Clock,
+  Globe,
+  Info,
+  Maximize2,
+  RefreshCw,
+  Wrench,
+} from "lucide-react";
 
 import { BellRing } from "@/components/animate-ui/icons/bell-ring";
 import { Camera } from "@/components/animate-ui/icons/camera";
@@ -14,6 +23,7 @@ import { History as HistoryIcon } from "@/components/animate-ui/icons/history";
 import { Key } from "@/components/animate-ui/icons/key";
 import { MemoryStick } from "@/components/animate-ui/icons/memory-stick";
 import { Pencil } from "@/components/animate-ui/icons/pencil";
+import { Plus } from "@/components/animate-ui/icons/plus";
 import { Play } from "@/components/animate-ui/icons/play";
 import { RotateCw } from "@/components/animate-ui/icons/rotate-cw";
 import { Server } from "@/components/animate-ui/icons/server";
@@ -23,6 +33,14 @@ import { Trash2 } from "@/components/animate-ui/icons/trash-2";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
@@ -43,10 +61,21 @@ import {
   StatusBadge,
 } from "../../components/atoms";
 import type { ScheduledPlanChange } from "../../context/PlanScheduleContext";
-import { PLACEHOLDER_SUBSCRIPTION_COUNT } from "../../data/billing";
 import { SERVICE_PRICING } from "../../data/pricing";
 import { EmptyState } from "../../firstusersrc/EmptyState";
 import { BLUE, drift, OLIVE, TEAL } from "./VpsMonitorWidgets";
+// Re-exported so the many places already reaching for VPS_INSTANCES
+// through this page keep working now that the records live next door.
+export { VPS_INSTANCES, sshCommandFor } from "./vpsInstances";
+import { makeVpsInstance, osUser, sshCommandFor, VPS_INSTANCES } from "./vpsInstances";
+import {
+  assignVpsIpAddress,
+  ensureVpsIp,
+  EXTRA_IP_PRICE_KHR,
+  replaceVpsIpAddress,
+  VPS_IP_ADDRESSES,
+  type VpsIpAddress,
+} from "./VpsIpAddressesPage";
 import {
   AddSshKeyDialog,
   addVpsSshKey,
@@ -80,41 +109,6 @@ import {
  * its own page for the live metrics.
  * ------------------------------------------------------------------ */
 
-interface VpsInstance {
-  name: string;
-  status: { label: string; tone: string };
-  hostname: string;
-  os: string;
-  region: string;
-  resource: { cpu: string; memory: string; storage: string; bandwidth: string };
-  network: { publicIp: string; privateIp: string; sshCommand: string };
-}
-
-function makeTemplate(index: number): Omit<VpsInstance, "name"> {
-  return {
-    status: { label: "Running", tone: "green" },
-    hostname: `vps-${String(index).padStart(2, "0")}.cloudplus.test`,
-    os: "Ubuntu 24.04 LTS",
-    region: "Phnom Penh, KH",
-    resource: { cpu: "2 Core", memory: "4 GB", storage: "80 GB", bandwidth: "4 TB" },
-    network: {
-      publicIp: `103.56.${index}.${10 + index}`,
-      privateIp: `10.10.${index}.${10 + index}`,
-      sshCommand: `ssh root@103.56.${index}.${10 + index}`,
-    },
-  };
-}
-
-/* SSH keys authorize the distro's own user, not root, so both the
-   command shown and the note explaining it have to follow whatever OS
-   this server actually runs — "Ubuntu 24.04 LTS" → `ubuntu`. */
-function osUser(os: string): string {
-  return (os.split(/[\s-]/)[0] || "root").toLowerCase();
-}
-function sshCommandFor(os: string, publicIp: string): string {
-  return `ssh ${osUser(os)}@${publicIp}`;
-}
-
 // Same provisioning trail every instance actually went through (see
 // CreateVpsPage), shown newest-first — a lightweight stand-in for a
 // real activity log, same spirit as Hetzner Console's own Activities
@@ -127,15 +121,290 @@ const INSTANCE_ACTIVITY: { label: string; time: string }[] = [
   { label: "Server is being created", time: "1 day ago" },
 ];
 
-/* One instance per subscription (same multi-subscription model as
-   Database) — keyed by name so each "VPS Instance N" gets its own
-   editable record instead of all of them sharing one object. */
-export const VPS_INSTANCES: Record<string, VpsInstance> = Object.fromEntries(
-  Array.from({ length: PLACEHOLDER_SUBSCRIPTION_COUNT }, (_, i) => {
-    const name = `VPS Instance ${i + 1}`;
-    return [name, { ...makeTemplate(i + 1), name }];
-  })
-);
+/* ------------------------------------------------------------------ *
+ * This server's addresses. Buying happens once, on VPS → IP Address;
+ * deciding what an address is *for* happens here, because that only
+ * ever means a server — add a bought one alongside the current one, or
+ * swap the current one out for it.
+ * ------------------------------------------------------------------ */
+
+function IpPickerDialog({
+  mode,
+  target,
+  onServer,
+  candidates,
+  onOpenChange,
+  onPick,
+  onBuy,
+}: {
+  mode: "add" | "replace" | null;
+  target?: string;
+  onServer: string;
+  candidates: VpsIpAddress[];
+  onOpenChange: (open: boolean) => void;
+  onPick: (id: string) => void;
+  onBuy: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const replacing = mode === "replace";
+
+  return (
+    <Dialog
+      open={mode != null}
+      onOpenChange={(next) => {
+        if (!next) setPicked(null);
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>{replacing ? `Replace ${target}` : "Add an IP address"}</DialogTitle>
+          <DialogDescription>
+            {replacing
+              ? `Pick the address this server should answer on instead. ${target} stays on your account and on this server — it just isn't the primary any more, so you can switch back whenever you like.`
+              : "Pick an address from your account — the free one or any you've bought. The server keeps the address it has and starts answering on this one too."}
+          </DialogDescription>
+        </DialogHeader>
+
+        {candidates.length > 0 ? (
+          <div className="space-y-2">
+            {candidates.map((ip) => {
+              const active = picked === ip.id;
+              return (
+                <button
+                  key={ip.id}
+                  type="button"
+                  onClick={() => setPicked(ip.id)}
+                  className={
+                    "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors " +
+                    (active
+                      ? "border-[#1C75BC] bg-[#EFF6FF]/60 dark:border-[#6FA8D8] dark:bg-zinc-900"
+                      : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/60")
+                  }
+                >
+                  <span
+                    className={
+                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border " +
+                      (active
+                        ? "border-[#1C75BC] bg-[#1C75BC] text-white dark:border-[#6FA8D8] dark:bg-[#6FA8D8]"
+                        : "border-zinc-300 dark:border-zinc-600")
+                    }
+                  >
+                    {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-mono text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                      {ip.address}
+                    </span>
+                    {/* An address already doing a job on another server is
+                        still offered — it just has to say so first. */}
+                    <span className="block text-[12px] text-zinc-500 dark:text-zinc-400">
+                      {ip.assignedTo === onServer
+                        ? ip.kind === "included"
+                          ? "The project's one free address — already on this server"
+                          : "Already on this server"
+                        : ip.assignedTo
+                        ? `Currently on ${ip.assignedTo} — it loses this address`
+                        : ip.kind === "included"
+                        ? "The project's one free address"
+                        : ip.label ?? "Not attached to a server"}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-zinc-200 px-4 py-6 text-center dark:border-zinc-800">
+            <p className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+              Nothing free to move here
+            </p>
+            <p className="mt-1 text-[12.5px] text-zinc-500 dark:text-zinc-400">
+              Every address you hold is already the one its server answers on. Buy another to use it
+              here — {EXTRA_IP_PRICE_KHR.toLocaleString()} KHR / month each.
+            </p>
+            <Button variant="outline" onClick={onBuy} className="mt-3 h-8 text-xs">
+              Go to IP Address
+            </Button>
+          </div>
+        )}
+
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="h-9 text-sm">
+            Cancel
+          </Button>
+          <Button
+            variant="brand"
+            disabled={picked == null}
+            onClick={() => {
+              if (picked) onPick(picked);
+              setPicked(null);
+            }}
+            className="h-9 text-sm"
+          >
+            {replacing ? "Replace address" : "Add address"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function InstanceIpAddresses({
+  instanceName,
+  publicIp,
+  onChanged,
+}: {
+  instanceName: string;
+  publicIp: string;
+  onChanged: () => void;
+}) {
+  const navigate = useNavigate();
+  // A server provisioned in this session isn't in the seeded list yet —
+  // record what it's answering on before anything else reads it.
+  const [rows, setRows] = useState<VpsIpAddress[]>(() => {
+    ensureVpsIp(instanceName, publicIp);
+    return VPS_IP_ADDRESSES.filter((ip) => ip.assignedTo === instanceName);
+  });
+  const [picker, setPicker] = useState<{ mode: "add" | "replace"; target?: VpsIpAddress } | null>(
+    null
+  );
+  const [detachTarget, setDetachTarget] = useState<VpsIpAddress | null>(null);
+
+  function sync() {
+    setRows(VPS_IP_ADDRESSES.filter((ip) => ip.assignedTo === instanceName));
+    onChanged();
+  }
+
+  const primary = rows.find((ip) => ip.primary);
+  const additional = rows.filter((ip) => !ip.primary);
+
+  /* Adding means bringing in an address this server doesn't hold yet;
+     replacing is about which of the ones it holds it answers on, so
+     those count too — that's how you switch back to the free address
+     after trying a bought one. The free address is as movable as any
+     other, so neither list treats it specially. What's off limits in
+     both is an address another server is currently answering on. */
+  const candidates = VPS_IP_ADDRESSES.filter(
+    (ip) =>
+      !ip.primary && (picker?.mode === "replace" || ip.assignedTo !== instanceName)
+  );
+
+  function pick(id: string) {
+    if (!picker) return;
+    if (picker.mode === "replace" && picker.target) {
+      replaceVpsIpAddress(picker.target.id, id);
+    } else {
+      assignVpsIpAddress(id, instanceName);
+    }
+    setPicker(null);
+    sync();
+  }
+
+  return (
+    <div className="mt-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">IP addresses</p>
+          <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
+            The project&apos;s one free IPv4, plus any bought under VPS → IP Address and put to work
+            here.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() => setPicker({ mode: "add" })}
+          className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+        >
+          <Plus className="h-3.5 w-3.5" animateOnHover animateOnTap />
+          Add IP address
+        </Button>
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {[primary, ...additional].filter(Boolean).map((ip) => {
+          const row = ip as VpsIpAddress;
+          return (
+            <div
+              key={row.id}
+              className="flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-zinc-800"
+            >
+              <Globe className="h-4 w-4 shrink-0 text-zinc-400" />
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 font-mono text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                  {row.address}
+                  {row.primary && (
+                    <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                      Primary
+                    </span>
+                  )}
+                </p>
+                <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
+                  {row.kind === "included"
+                    ? "Free with the project · no monthly charge"
+                    : `Bought · ${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR / month`}
+                </p>
+              </div>
+              {/* Replacing is only ever about the address the server
+                  answers on; anything else it holds can be taken off
+                  and put on a different server instead. The free one is
+                  no exception — it's the project's, not this server's. */}
+              {row.primary ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setPicker({ mode: "replace", target: row })}
+                  className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                  Replace
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => setDetachTarget(row)}
+                  className="h-8 shrink-0 px-3 text-xs"
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <IpPickerDialog
+        mode={picker?.mode ?? null}
+        target={picker?.target?.address}
+        onServer={instanceName}
+        candidates={candidates}
+        onOpenChange={(open) => !open && setPicker(null)}
+        onPick={pick}
+        onBuy={() => {
+          setPicker(null);
+          navigate("/vps/ip-addresses");
+        }}
+      />
+
+      <ConfirmDialog
+        open={detachTarget != null}
+        onOpenChange={(open) => !open && setDetachTarget(null)}
+        title={detachTarget ? `Remove ${detachTarget.address}?` : "Remove address?"}
+        description={
+          detachTarget?.kind === "included"
+            ? "The server stops answering on it. The address stays on your account for free and can go on any other VPS — it's the project's one free address, so it's never given up."
+            : "The server stops answering on it, but you keep the address and keep being charged for it — it waits on VPS → IP Address until you put it on another server or give it back there."
+        }
+        confirmLabel="Remove"
+        variant="destructive"
+        onConfirm={() => {
+          if (detachTarget) assignVpsIpAddress(detachTarget.id, undefined);
+          setDetachTarget(null);
+          sync();
+        }}
+      />
+    </div>
+  );
+}
 
 export function VpsInstanceDetailPage({
   instanceName,
@@ -176,7 +445,7 @@ export function VpsInstanceDetailPage({
   const snapshotReturnTo = `/vps/${encodeURIComponent(instanceName)}`;
   const vpsTier = SERVICE_PRICING.vps.find((t) => t.id === overrides?.tierId);
   const base = {
-    ...(VPS_INSTANCES[instanceName] ?? { ...makeTemplate(1), name: instanceName }),
+    ...(VPS_INSTANCES[instanceName] ?? { ...makeVpsInstance(1), name: instanceName }),
     ...(overrides?.hostname ? { hostname: overrides.hostname } : {}),
     ...(overrides?.os ? { os: overrides.os } : {}),
     ...(overrides?.region ? { region: overrides.region } : {}),
@@ -523,11 +792,25 @@ export function VpsInstanceDetailPage({
                   <Info className="h-3.5 w-3.5 text-zinc-400" />
                 </div>
                 <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-                  Addresses and SSH login for this instance. One IPv4 comes with the server — buy
-                  another under VPS → IP Address if this one needs a second.
+                  Addresses and SSH login for this instance. One free IPv4 comes with the project —
+                  buy more under VPS → IP Address, then add one here or swap this one for it.
                 </p>
+
+                <InstanceIpAddresses
+                  instanceName={instanceName}
+                  publicIp={d.network.publicIp}
+                  // The card below reads from the instance record, which
+                  // a replace rewrites — pull it back through so the SSH
+                  // command follows the address in the same beat.
+                  onChanged={() =>
+                    setD((prev) => ({
+                      ...prev,
+                      network: { ...prev.network, ...VPS_INSTANCES[instanceName]?.network },
+                    }))
+                  }
+                />
+
                 <div className="mt-4 space-y-2">
-                  <ConnectionRow label="IPv4 · included with this server" value={d.network.publicIp} />
                   <ConnectionRow label="Private network" value={d.network.privateIp} />
                   <ConnectionRow
                     label={`SSH command · ${d.os.split(/[\s-]/)[0]} OS user`}

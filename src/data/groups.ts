@@ -71,10 +71,39 @@ export const DEFAULT_PERMISSIONS: GroupPermissions = {
   billing: "No Access",
 };
 
+/* ------------------------------------------------------------------ *
+ * Permission policies — what a group may do, stated one decision at a
+ * time instead of one level per service.
+ *
+ * Each policy is a sentence: *in this scope*, *on these resources*,
+ * *these roles*. Scope is a project (everything in it) or one service
+ * inside it; a group can hold several policies, so "admin on this
+ * project's VPS, read-only on everything else" is two rows rather than
+ * a compromise in one.
+ * ------------------------------------------------------------------ */
+
+export interface PermissionPolicy {
+  id: string;
+  projectId: string;
+  /** "project" for the whole project, or the service key it's narrowed to. */
+  scope: "project" | PermissionResourceKey;
+  /** Resource this applies to within the scope — undefined means all of them. */
+  appliesTo?: string;
+  roleIds: string[];
+}
+
+let nextPolicyId = 1;
+export function makePolicyId() {
+  return `pol-${Date.now()}-${nextPolicyId++}`;
+}
+
 export interface Group {
   id: string;
   name: string;
   members: GroupMember[];
+  // The group's access, as a list of policies. The per-resource levels
+  // below predate this and are kept only so older screens still read.
+  policies: PermissionPolicy[];
   // Billing is account-level, not tied to any one Project, so it lives
   // here rather than in `projectPermissions` below.
   permissions: GroupPermissions;
@@ -98,6 +127,20 @@ export const GROUPS: Group[] = [
       { ...CLOUD_USERS[0], role: "Owner" },
       { ...CLOUD_USERS[2], role: "Member" },
     ],
+    policies: [
+      {
+        id: "pol-seed-1",
+        projectId: "proj-web",
+        scope: "project",
+        roleIds: ["project-admin-read", "obs-metrics", "obs-activity"],
+      },
+      {
+        id: "pol-seed-2",
+        projectId: "proj-worker",
+        scope: "vps",
+        roleIds: ["vps-admin", "vps-power", "vps-console", "vps-snapshot-admin"],
+      },
+    ],
     permissions: { ...DEFAULT_PERMISSIONS },
     projectPermissions: {
       "proj-web": { ...DEFAULT_PERMISSIONS, storage: "Read & Write", runapp: "Admin" },
@@ -109,6 +152,7 @@ export const GROUPS: Group[] = [
     id: "grp-finance",
     name: "Finance",
     members: [{ ...CLOUD_USERS[1], role: "Admin" }],
+    policies: [],
     permissions: { ...DEFAULT_PERMISSIONS, billing: "Read Only" },
     projectPermissions: {},
   },
@@ -123,6 +167,7 @@ export function createGroup(
     id: makeGroupId(),
     name,
     members: [],
+    policies: [],
     permissions: { ...permissions },
     projectPermissions: { ...projectPermissions },
   };
@@ -173,16 +218,29 @@ export function saveGroupProjectPermissions(
   if (group) group.projectPermissions = { ...group.projectPermissions, [projectId]: { ...permissions } };
 }
 
-// Total resources actually granted — account-level (Billing) plus every
-// resource granted on any Project — so the Groups list can show one
-// meaningful count instead of just the account-level slice.
-export function countGrantedPermissions(group: Group): number {
-  const accountCount = Object.values(group.permissions).filter((p) => p !== "No Access").length;
-  const projectCount = Object.values(group.projectPermissions).reduce(
-    (sum, perms) => sum + Object.values(perms).filter((p) => p !== "No Access").length,
-    0
-  );
-  return accountCount + projectCount;
+export function addGroupPolicy(groupId: string, policy: Omit<PermissionPolicy, "id">): PermissionPolicy | undefined {
+  const group = GROUPS.find((g) => g.id === groupId);
+  if (!group) return;
+  const created: PermissionPolicy = { ...policy, id: makePolicyId() };
+  group.policies.push(created);
+  return created;
+}
+
+export function removeGroupPolicy(groupId: string, policyId: string) {
+  const group = GROUPS.find((g) => g.id === groupId);
+  if (!group) return;
+  group.policies = group.policies.filter((p) => p.id !== policyId);
+}
+
+export function updateGroupPolicy(groupId: string, policyId: string, roleIds: string[]) {
+  const policy = GROUPS.find((g) => g.id === groupId)?.policies.find((p) => p.id === policyId);
+  if (policy) policy.roleIds = [...roleIds];
+}
+
+// What the Groups list shows in one column: how many policies a group
+// carries, which is the unit access is actually granted in now.
+export function countGroupPolicies(group: Group): number {
+  return group.policies.length;
 }
 
 /* ------------------------------------------------------------------ *
@@ -198,8 +256,19 @@ export const CURRENT_CLOUD_ID = "CLD-10235";
 export interface GroupInvite {
   id: string;
   groupId: string;
-  cloudId: string;
+  /** Where the invite was sent — the one thing always known about it. */
+  email: string;
+  /* Set only when the address already belongs to a Cloud+ account.
+     An invite to someone who hasn't signed up yet is still a real
+     invite; they just become a member after they create the account,
+     which is why this can't be the thing an invite is keyed on. */
+  cloudId?: string;
   role: GroupRole;
+}
+
+export function findUserByEmail(email: string): CloudUser | undefined {
+  const needle = email.trim().toLowerCase();
+  return CLOUD_USERS.find((u) => u.email.toLowerCase() === needle);
 }
 
 let nextInviteId = 1;
@@ -210,18 +279,31 @@ function makeInviteId() {
 /* One sample invite waiting for "you" so the Invites tab isn't empty
    on first load. */
 export const GROUP_INVITES: GroupInvite[] = [
-  { id: "inv-seed-1", groupId: "grp-devops", cloudId: CURRENT_CLOUD_ID, role: "Member" },
+  {
+    id: "inv-seed-1",
+    groupId: "grp-devops",
+    email: CLOUD_USERS.find((u) => u.cloudId === CURRENT_CLOUD_ID)!.email,
+    cloudId: CURRENT_CLOUD_ID,
+    role: "Member",
+  },
 ];
 
-export function inviteToGroup(groupId: string, cloudId: string, role: GroupRole) {
-  const invite: GroupInvite = { id: makeInviteId(), groupId, cloudId, role };
+export function inviteToGroup(groupId: string, email: string, role: GroupRole) {
+  const trimmed = email.trim();
+  const invite: GroupInvite = {
+    id: makeInviteId(),
+    groupId,
+    email: trimmed,
+    cloudId: findUserByEmail(trimmed)?.cloudId,
+    role,
+  };
   GROUP_INVITES.push(invite);
   return invite;
 }
 
 export function acceptInvite(inviteId: string) {
   const invite = GROUP_INVITES.find((i) => i.id === inviteId);
-  if (!invite) return;
+  if (!invite || !invite.cloudId) return;
   addGroupMember(invite.groupId, invite.cloudId, invite.role);
   const i = GROUP_INVITES.findIndex((inv) => inv.id === inviteId);
   if (i !== -1) GROUP_INVITES.splice(i, 1);

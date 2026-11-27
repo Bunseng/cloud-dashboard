@@ -524,6 +524,12 @@ function SampleAccordion({ draft }: { draft: Draft }) {
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
       <div className="min-w-0 space-y-3 lg:col-span-2">
+        {/* Purpose first, steps second: one pick fills in Plan, Server
+            Details and Snapshot below, and the rows show what it set.
+            Skipping it changes nothing — the accordion underneath is
+            still the whole flow. */}
+        <RecipePicker draft={draft} />
+
         {VPS_WIZARD_STEPS.map((s, i) => {
           const expanded = open.includes(s.step);
           const next = VPS_WIZARD_STEPS[i + 1];
@@ -1278,89 +1284,126 @@ const RECIPES: {
   },
 ];
 
-function SampleRecipes({ draft }: { draft: Draft }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const [open, setOpen] = useState<Step[]>([]);
+/* The purpose picker, shared by the layouts that offer it. Selection
+   is derived from what the server actually is right now rather than
+   remembered: change the plan, the OS or snapshots and the card stops
+   being highlighted on its own, because it has stopped describing
+   this server. A stored "picked" id would leave a recipe lit up next
+   to settings it doesn't match. */
+function RecipePicker({ draft }: { draft: Draft }) {
   const tiers = SERVICE_PRICING.vps;
+  const picked =
+    RECIPES.find(
+      (r) =>
+        r.tierId === draft.tierId &&
+        `${r.osFamily} ${r.osVersion}` === draft.preview.os &&
+        r.snapshot === (draft.preview.snapshot != null)
+    )?.id ?? null;
+  // Untouched defaults aren't a "custom build" — they're just the
+  // starting point, so the cards stay neutral until something moves.
+  const untouched =
+    draft.tierId === "standard" &&
+    draft.preview.os === "Ubuntu 24.04 LTS" &&
+    draft.preview.snapshot == null;
+  const custom = !untouched && picked === null;
+
+  return (
+    <div className="rounded-2xl border border-zinc-200 p-5 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
+          What&apos;s this server for?
+        </h3>
+        {custom && (
+          <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+            Custom build
+          </span>
+        )}
+      </div>
+      <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
+        {custom
+          ? "Your settings no longer match a recipe — that's fine. Pick one again to start over from it."
+          : "One pick sets the size, the OS and backups. Change any of it below."}
+      </p>
+
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {RECIPES.map((r) => {
+          const on = picked === r.id;
+          const price = tiers.find((t) => t.id === r.tierId)?.priceKHR ?? 0;
+          return (
+            <ClickableSurface
+              key={r.id}
+              onClick={() => draft.applyPreset(r)}
+              className={
+                "rounded-xl border p-4 text-left motion-safe:transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
+                (on
+                  ? "border-[#1C75BC] bg-[#EFF6FF] shadow-sm dark:bg-zinc-900"
+                  : custom
+                  ? // Dimmed once the build has moved off every
+                    // recipe: still clickable (it re-applies), just
+                    // no longer claiming to describe this server.
+                    "border-zinc-200 opacity-60 hover:opacity-100 hover:shadow-sm dark:border-zinc-800"
+                  : "border-zinc-200 hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800")
+              }
+            >
+              <div className="flex items-start gap-3">
+                <span
+                  className={
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl " +
+                    (on ? "bg-[#1C75BC]" : "bg-zinc-100 dark:bg-zinc-800")
+                  }
+                >
+                  <r.icon
+                    className={
+                      "h-5 w-5 " + (on ? "text-white" : "text-zinc-500 dark:text-zinc-400")
+                    }
+                  />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-[13px] font-bold text-zinc-900 dark:text-zinc-50">
+                      {r.label}
+                    </p>
+                    {on && <Check className="h-4 w-4 shrink-0 text-[#1C75BC]" strokeWidth={3} />}
+                  </div>
+                  <p className="mt-0.5 text-[12px] leading-snug text-zinc-500 dark:text-zinc-400">
+                    {r.what}
+                  </p>
+                  {/* What the recipe actually does, in the open —
+                      a preset you can't inspect is a guess. */}
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {[
+                      tiers.find((t) => t.id === r.tierId)?.name ?? r.tierId,
+                      `${r.osFamily} ${r.osVersion}`,
+                      r.snapshot ? "Snapshots on" : "No snapshots",
+                    ].map((chip) => (
+                      <span
+                        key={chip}
+                        className="rounded-md bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-600 ring-1 ring-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[12px] font-semibold text-[#F26F21]">
+                    from {price.toLocaleString()} KHR/mo
+                  </p>
+                </div>
+              </div>
+            </ClickableSurface>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SampleRecipes({ draft }: { draft: Draft }) {
+  const [open, setOpen] = useState<Step[]>([]);
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
-        <div className="rounded-2xl border border-zinc-200 p-5 dark:border-zinc-800">
-          <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
-            What&apos;s this server for?
-          </h3>
-          <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
-            One pick sets the size, the OS and backups. Change any of it below.
-          </p>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {RECIPES.map((r) => {
-              const on = picked === r.id;
-              const price = tiers.find((t) => t.id === r.tierId)?.priceKHR ?? 0;
-              return (
-                <ClickableSurface
-                  key={r.id}
-                  onClick={() => {
-                    setPicked(r.id);
-                    draft.applyPreset(r);
-                  }}
-                  className={
-                    "rounded-xl border p-4 text-left motion-safe:transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
-                    (on
-                      ? "border-[#1C75BC] bg-[#EFF6FF] shadow-sm dark:bg-zinc-900"
-                      : "border-zinc-200 hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800")
-                  }
-                >
-                  <div className="flex items-start gap-3">
-                    <span
-                      className={
-                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl " +
-                        (on ? "bg-[#1C75BC]" : "bg-zinc-100 dark:bg-zinc-800")
-                      }
-                    >
-                      <r.icon
-                        className={
-                          "h-5 w-5 " + (on ? "text-white" : "text-zinc-500 dark:text-zinc-400")
-                        }
-                      />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-[13px] font-bold text-zinc-900 dark:text-zinc-50">
-                          {r.label}
-                        </p>
-                        {on && <Check className="h-4 w-4 shrink-0 text-[#1C75BC]" strokeWidth={3} />}
-                      </div>
-                      <p className="mt-0.5 text-[12px] leading-snug text-zinc-500 dark:text-zinc-400">
-                        {r.what}
-                      </p>
-                      {/* What the recipe actually does, in the open —
-                          a preset you can't inspect is a guess. */}
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {[
-                          tiers.find((t) => t.id === r.tierId)?.name ?? r.tierId,
-                          `${r.osFamily} ${r.osVersion}`,
-                          r.snapshot ? "Snapshots on" : "No snapshots",
-                        ].map((chip) => (
-                          <span
-                            key={chip}
-                            className="rounded-md bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-600 ring-1 ring-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700"
-                          >
-                            {chip}
-                          </span>
-                        ))}
-                      </div>
-                      <p className="mt-2 text-[12px] font-semibold text-[#F26F21]">
-                        from {price.toLocaleString()} KHR/mo
-                      </p>
-                    </div>
-                  </div>
-                </ClickableSurface>
-              );
-            })}
-          </div>
-        </div>
+        <RecipePicker draft={draft} />
 
         {/* Required first, then the rest folded away: after a recipe
             the only thing actually left to do is name the server. */}
@@ -1375,7 +1418,7 @@ function SampleRecipes({ draft }: { draft: Draft }) {
 
           <div className="px-5 py-3">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-              Everything else {picked ? "— set by the recipe" : "— using defaults"}
+              Everything else — change any of it
             </p>
             <ul className="mt-1 divide-y divide-zinc-100 dark:divide-zinc-800">
               {VPS_WIZARD_STEPS.filter((s) => s.step !== "os").map((s, i) => {
