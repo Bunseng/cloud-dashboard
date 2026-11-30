@@ -22,6 +22,11 @@ export interface VpsInstance {
        replacement bought under VPS → IP Address keeps being billed,
        so the card can't keep calling it "included". */
     publicIpKind?: "included" | "extra";
+    /* An address change is written to the server's interface config,
+       which it only re-reads on boot — so until it's restarted the
+       running machine is still answering on the old one. Saying so is
+       the difference between "nothing happened" and "not yet". */
+    pendingRestart?: boolean;
   };
 }
 

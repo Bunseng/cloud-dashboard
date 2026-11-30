@@ -73,13 +73,13 @@ function parseScopeValue(value: string): { projectId: string; scope: PolicyScope
   return { projectId, scope: scope as PolicyScopeKind };
 }
 
-export function policyScopeLabel(policy: PermissionPolicy): string {
+function policyScopeLabel(policy: PermissionPolicy): string {
   const project = PROJECTS.find((p) => p.id === policy.projectId);
   const name = project?.name ?? policy.projectId;
   return policy.scope === "project" ? name : `${name} · ${SERVICE_LABEL[policy.scope]}`;
 }
 
-export function policyAppliesToLabel(policy: PermissionPolicy): string {
+function policyAppliesToLabel(policy: PermissionPolicy): string {
   if (policy.appliesTo) return policy.appliesTo;
   return policy.scope === "project"
     ? "Entire project"
