@@ -24,8 +24,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-import { CopyIconButton } from "../../components/atoms";
+import {
+  CopyIconButton,
+  PILL_TABS_LIST_CLASS,
+  PILL_TAB_TRIGGER_CLASS,
+} from "../../components/atoms";
 import { VPS_INSTANCES } from "./vpsInstances";
 
 /* ------------------------------------------------------------------ *
@@ -677,9 +682,9 @@ function MoveIpDialog({
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
             <RotateCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <div className="min-w-0">
-              {/* The restart leads, because it's the part that costs
-                  something: whatever is running on these servers goes
-                  down for it. The bookkeeping follows underneath. */}
+              {/* The restart leads, but as something still owed — saving
+                  doesn't perform it. Promising a restart the save never
+                  does would be worse than not mentioning it. */}
               <p className="text-[12.5px] font-semibold text-amber-900 dark:text-amber-200">
                 {(() => {
                   const restarting = [
@@ -688,13 +693,13 @@ function MoveIpDialog({
                   ].filter(Boolean) as string[];
                   if (restarting.length === 0) return "This takes the address out of service";
                   return restarting.length > 1
-                    ? `This will restart ${restarting.join(" and ")}`
-                    : `This will restart ${restarting[0]}`;
+                    ? `${restarting.join(" and ")} will need a restart`
+                    : `${restarting[0]} will need a restart`;
                 })()}
               </p>
               <p className="mt-0.5 text-[12.5px] leading-relaxed text-amber-800 dark:text-amber-300">
                 {chosen
-                  ? `A server only reads its address at boot, so ${chosen} keeps answering on the old one until it restarts — and everything connected to it drops when that happens. `
+                  ? `Nothing restarts now — a server only reads its address at boot, so ${chosen} keeps answering on the old one until you restart it yourself, from its own page. `
                   : "Nothing reaches this address until you give it to a server. "}
                 {displaced && (
                   <>
@@ -732,6 +737,97 @@ function MoveIpDialog({
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * Private network — the other half of the account's addressing, and
+ * the opposite kind of thing: every VPS is built with exactly one, it
+ * belongs to that server for life, and it costs nothing. There's no
+ * buying, moving, or cancelling here, so the tab is a register rather
+ * than a workbench — but it belongs on this page, because "what
+ * addresses does this account have?" shouldn't need two screens.
+ * ------------------------------------------------------------------ */
+
+function PrivateNetworkTab({
+  onOpenInstance,
+}: {
+  onOpenInstance: (instanceName: string) => void;
+}) {
+  const rows = INSTANCE_NAMES.map((name) => ({
+    name,
+    privateIp: VPS_INSTANCES[name].network.privateIp,
+  }));
+
+  return (
+    <div>
+      {/* One number, because there's only one fact worth counting here:
+          nothing on this tab is bought, cancelled, or billed, so a
+          money tile would only ever read zero. */}
+      <div className="mt-5">
+        <div className="rounded-xl border border-[#e5e7eb] p-4 dark:border-zinc-800 sm:max-w-[320px]">
+          <p className="text-[13px] text-zinc-500 dark:text-zinc-400">Private addresses</p>
+          <p className="mt-1 text-[22px] font-bold leading-none text-zinc-900 dark:text-zinc-50">
+            {rows.length}
+          </p>
+          <p className="mt-1.5 text-[12px] text-zinc-400 dark:text-zinc-500">
+            one per server, automatic and free
+          </p>
+        </div>
+      </div>
+
+      <Card className="mt-5 p-0">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Private IP</TableHead>
+              <TableHead>Server</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.name}>
+                <TableCell>
+                  <span className="flex items-center gap-2">
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                    <span className="font-mono text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                      {row.privateIp}
+                    </span>
+                  </span>
+                </TableCell>
+                {/* No "Attached to" dropdown, no Move: a private address
+                    can't go anywhere, so the server is stated flat. */}
+                <TableCell>
+                  <button
+                    type="button"
+                    onClick={() => onOpenInstance(row.name)}
+                    className="flex items-center gap-1.5 text-[13px] font-medium text-[#1C75BC] hover:underline dark:text-[#6FA8D8]"
+                  >
+                    <Server className="h-3.5 w-3.5" animateOnHover />
+                    {row.name}
+                  </button>
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center justify-end">
+                    <CopyIconButton value={row.privateIp} label={row.privateIp} />
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+
+      <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#1C75BC] dark:text-[#6FA8D8]" />
+        <p className="text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+          Servers reach each other on these addresses without going out to the internet — faster,
+          and not billed as bandwidth. A private address is created with its server and released
+          with it; nothing here can move one.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function VpsIpAddressesPage({
   onOpenInstance,
 }: {
@@ -741,6 +837,7 @@ export function VpsIpAddressesPage({
   const [buyOpen, setBuyOpen] = useState(false);
   const [moveIp, setMoveIp] = useState<VpsIpAddress | null>(null);
   const [manageIp, setManageIp] = useState<VpsIpAddress | null>(null);
+  const [tab, setTab] = useState("public");
 
   const counts = useMemo(() => {
     const extra = ips.filter((ip) => ip.kind === "extra");
@@ -772,15 +869,35 @@ export function VpsIpAddressesPage({
             project — buy another here whenever a server needs one.
           </p>
         </div>
-        <Button
-          variant="brand"
-          onClick={() => setBuyOpen(true)}
-          className="h-9 shrink-0 gap-1.5 px-4 text-sm"
-        >
-          <Plus className="h-4 w-4" animateOnHover animateOnTap />
-          Buy IP Address
-        </Button>
+        {/* Buying only applies to public addresses — a private one is
+            created with its server and can't be bought separately. */}
+        {tab === "public" && (
+          <Button
+            variant="brand"
+            onClick={() => setBuyOpen(true)}
+            className="h-9 shrink-0 gap-1.5 px-4 text-sm"
+          >
+            <Plus className="h-4 w-4" animateOnHover animateOnTap />
+            Buy IP Address
+          </Button>
+        )}
       </div>
+
+      <Tabs value={tab} onValueChange={setTab} className="mt-5">
+        <TabsList className={PILL_TABS_LIST_CLASS}>
+          <TabsTrigger value="public" className={PILL_TAB_TRIGGER_CLASS}>
+            Public IP
+          </TabsTrigger>
+          <TabsTrigger value="private" className={PILL_TAB_TRIGGER_CLASS}>
+            Private Network
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="private">
+          <PrivateNetworkTab onOpenInstance={onOpenInstance} />
+        </TabsContent>
+
+        <TabsContent value="public">
 
       {/* The three numbers worth knowing before scanning the table —
           what comes free, what's being paid for on top, and what that
@@ -979,6 +1096,8 @@ export function VpsIpAddressesPage({
           </div>
         )}
       </Card>
+        </TabsContent>
+      </Tabs>
 
       <BuyIpDialog
         open={buyOpen}

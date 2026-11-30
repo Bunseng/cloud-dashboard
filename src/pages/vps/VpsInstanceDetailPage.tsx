@@ -55,7 +55,6 @@ import {
 import { ServicePlanCard } from "../../components/PlanCards";
 import {
   BillingDashboardButton,
-  ConnectionRow,
   CopyIconButton,
   PILL_TABS_LIST_CLASS,
   PILL_TAB_TRIGGER_CLASS,
@@ -69,7 +68,7 @@ import { BLUE, drift, OLIVE, TEAL } from "./VpsMonitorWidgets";
 // Re-exported so the many places already reaching for VPS_INSTANCES
 // through this page keep working now that the records live next door.
 export { VPS_INSTANCES, sshCommandFor } from "./vpsInstances";
-import { makeVpsInstance, osUser, sshCommandFor, VPS_INSTANCES } from "./vpsInstances";
+import { makeVpsInstance, osUser, VPS_INSTANCES } from "./vpsInstances";
 import {
   assignVpsIpAddress,
   clearVpsPendingRestart,
@@ -163,8 +162,8 @@ function IpPickerDialog({
           <DialogTitle>{replacing ? `Replace ${target}` : "Attach an IP address"}</DialogTitle>
           <DialogDescription>
             {replacing
-              ? `Pick the address this server should answer on instead. ${target} goes back to VPS → IP Address unattached — still yours, and still billed if you bought it — so you can put it on another server or bring it back here. The server needs a restart before the change takes effect.`
-              : "Pick an address from your account — the free one or any you've bought. The server needs a restart before it starts answering on it."}
+              ? `Pick the address this server should answer on instead. ${target} goes back to VPS → IP Address unattached — still yours, and still billed if you bought it — so you can put it on another server or bring it back here. Saving doesn't restart anything; the server picks up the change on its next restart.`
+              : "Pick an address from your account — the free one or any you've bought. Saving doesn't restart anything; the server starts answering on it after its next restart."}
           </DialogDescription>
         </DialogHeader>
 
@@ -231,14 +230,14 @@ function IpPickerDialog({
           </div>
         )}
 
-        {/* Said once here and again on the confirm — the cost of this
-            change is a dropped connection, not a saved preference. */}
+        {/* Said once here and again on the confirm — and both say the
+            same thing: the restart is owed, not performed. */}
         {picked && (
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <p className="text-[12.5px] leading-relaxed text-amber-800 dark:text-amber-300">
-              {onServer} has to be restarted before it answers on this address, and everything
-              connected to it drops when that happens.
+              {onServer} will need a restart before it answers on this address. Nothing restarts
+              now — you choose when, and connections drop then rather than today.
             </p>
           </div>
         )}
@@ -264,19 +263,41 @@ function IpPickerDialog({
   );
 }
 
+/* A header chip: label, address, and a copy button — the address is
+   the thing you actually came to this page for most of the time, so
+   it's readable without opening a tab. */
+function AddressChip({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  icon: typeof Globe;
+}) {
+  return (
+    <span className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 py-1 pl-2.5 pr-1 dark:border-zinc-800 dark:bg-zinc-900/60">
+      <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+      <span className="text-[12px] text-zinc-500 dark:text-zinc-400">{label}</span>
+      <span className="font-mono text-[12.5px] font-medium text-[#1C75BC] dark:text-[#6FA8D8]">
+        {value}
+      </span>
+      <CopyIconButton value={value} label={value} />
+    </span>
+  );
+}
+
 /* The server's one public address. Not a list: a VPS answers on a
    single public IPv4, so the only move here is swapping which one —
    adding a second would be a promise the server can't keep. */
 function PublicNetworkPanel({
   instanceName,
   publicIp,
-  os,
   onChanged,
   onRestart,
 }: {
   instanceName: string;
   publicIp: string;
-  os: string;
   onChanged: () => void;
   onRestart: () => void;
 }) {
@@ -388,15 +409,6 @@ function PublicNetworkPanel({
         )}
       </div>
 
-      {row && (
-        <div className="mt-3 space-y-2">
-          <ConnectionRow
-            label={`SSH command · ${os.split(/[\s-]/)[0]} OS user`}
-            value={sshCommandFor(os, row.address)}
-          />
-        </div>
-      )}
-
       <IpPickerDialog
         mode={picking ? (row ? "replace" : "add") : null}
         target={row?.address}
@@ -433,7 +445,7 @@ function PublicNetworkPanel({
           const old = row
             ? `${row.address} goes back to VPS → IP Address unattached — still yours, and still billed if you bought it. `
             : "";
-          return `${from}${old}${instanceName} needs a restart before it answers on ${confirmMove.address}; anything connected to it drops when that happens.`;
+          return `${from}${old}${instanceName} will need a restart before it answers on ${confirmMove.address} — nothing restarts now, so you pick the moment connections drop.`;
         })()}
         confirmLabel={row ? "Replace address" : "Attach address"}
         onConfirm={() => {
@@ -451,9 +463,9 @@ function PublicNetworkPanel({
   );
 }
 
-/* The private side is nothing like the public one: it's generated with
-   the server, unique to it, and never moves — so it's shown, not
-   managed. Separating the two tabs is mostly about saying that. */
+/* The private side is nothing like the public one: every VPS is built
+   with exactly one, it belongs to that server, and it never moves — so
+   it's shown, not managed. No Replace, no Move; just the number. */
 function PrivateNetworkPanel({ privateIp }: { privateIp: string }) {
   return (
     <div>
@@ -462,8 +474,8 @@ function PrivateNetworkPanel({ privateIp }: { privateIp: string }) {
           Private network
         </p>
         <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
-          Generated for this server when it was created, and its own — nothing else on the
-          account answers on it, and it can&apos;t be moved or swapped.
+          Every VPS is created with one, free. It belongs to this server — it can&apos;t be
+          moved, swapped, or given to another one.
         </p>
 
         <div className="mt-3 flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-zinc-800">
@@ -477,11 +489,6 @@ function PrivateNetworkPanel({ privateIp }: { privateIp: string }) {
             </p>
           </div>
           <CopyIconButton value={privateIp} label={privateIp} />
-        </div>
-
-        <div className="mt-3 space-y-2">
-          <ConnectionRow label="Subnet" value="10.10.0.0/16" />
-          <ConnectionRow label="Interface" value="eth1" />
         </div>
       </div>
 
@@ -623,12 +630,26 @@ export function VpsInstanceDetailPage({
         Back to Subscriptions
       </button>
 
-      <div className="mt-5 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-[30px] font-bold leading-none tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
-            {instanceName}
-          </h1>
-          <StatusBadge label={status.label} tone={status.tone} />
+      <div className="mt-5 flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-[30px] font-bold leading-none tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
+              {instanceName}
+            </h1>
+            <StatusBadge label={status.label} tone={status.tone} />
+          </div>
+
+          {/* The two numbers you came for, under the name — the public
+              one to reach it from outside, the private one to reach it
+              from another server. A server whose address was moved away
+              has no public one, and an empty chip saying so would be
+              worse than the row simply not being there. */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {d.network.publicIp && (
+              <AddressChip label="Public IP" value={d.network.publicIp} icon={Globe} />
+            )}
+            <AddressChip label="Private IP" value={d.network.privateIp} icon={Lock} />
+          </div>
         </div>
         {/* Lifecycle actions live in the header rather than behind a
             Settings tab — rebuilding, resizing and destroying are all
@@ -886,50 +907,40 @@ export function VpsInstanceDetailPage({
                   can swap; the private one was generated with the server and stays with it.
                 </p>
 
-                {/* Two tabs because they're two different kinds of thing
-                    — one is an account-level asset that moves between
-                    servers, the other belongs to this server alone. */}
-                <Tabs defaultValue="public" className="mt-4">
-                  <TabsList className={PILL_TABS_LIST_CLASS}>
-                    <TabsTrigger value="public" className={PILL_TAB_TRIGGER_CLASS}>
-                      Public network
-                    </TabsTrigger>
-                    <TabsTrigger value="private" className={PILL_TAB_TRIGGER_CLASS}>
-                      Private network
-                    </TabsTrigger>
-                  </TabsList>
+                {/* One view, not two tabs: a server's two addresses are
+                    read together — you copy the public one to reach it
+                    from outside and the private one to reach it from
+                    another server, and hiding either behind a tab means
+                    a click to answer "what is this box on?". */}
+                <div className="mt-4">
+                  <PublicNetworkPanel
+                    instanceName={instanceName}
+                    publicIp={d.network.publicIp}
+                    // The instance record is what a replace rewrites —
+                    // pull it back through so everything else on this
+                    // page follows the address in the same beat.
+                    onChanged={() =>
+                      setD((prev) => ({
+                        ...prev,
+                        network: { ...prev.network, ...VPS_INSTANCES[instanceName]?.network },
+                      }))
+                    }
+                    onRestart={() => {
+                      // Same path the header's Restart control takes,
+                      // so a restart means one thing on this page.
+                      setRunning(false);
+                      window.setTimeout(() => setRunning(true), 900);
+                      setD((prev) => ({
+                        ...prev,
+                        network: { ...prev.network, pendingRestart: false },
+                      }));
+                    }}
+                  />
+                </div>
 
-                  <TabsContent value="public" className="mt-4">
-                    <PublicNetworkPanel
-                      instanceName={instanceName}
-                      publicIp={d.network.publicIp}
-                      os={d.os}
-                      // The instance record is what a replace rewrites —
-                      // pull it back through so everything else on this
-                      // page follows the address in the same beat.
-                      onChanged={() =>
-                        setD((prev) => ({
-                          ...prev,
-                          network: { ...prev.network, ...VPS_INSTANCES[instanceName]?.network },
-                        }))
-                      }
-                      onRestart={() => {
-                        // Same path the header's Restart control takes,
-                        // so a restart means one thing on this page.
-                        setRunning(false);
-                        window.setTimeout(() => setRunning(true), 900);
-                        setD((prev) => ({
-                          ...prev,
-                          network: { ...prev.network, pendingRestart: false },
-                        }));
-                      }}
-                    />
-                  </TabsContent>
-
-                  <TabsContent value="private" className="mt-4">
-                    <PrivateNetworkPanel privateIp={d.network.privateIp} />
-                  </TabsContent>
-                </Tabs>
+                <div className="mt-3">
+                  <PrivateNetworkPanel privateIp={d.network.privateIp} />
+                </div>
 
                 {/* The thing people get wrong on first login — the key
                     authorizes the distro's own user, not root. */}
