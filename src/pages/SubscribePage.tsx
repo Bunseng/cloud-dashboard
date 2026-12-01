@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import { useMemo, useState } from "react";
-import { Check, Globe, KeyRound, MapPin, X } from "lucide-react";
+import { Camera, Check, Cpu, Globe, KeyRound, MapPin, Server as ServerIcon, X } from "lucide-react";
 import { RiCentosFill, RiUbuntuFill } from "@remixicon/react";
 import { CircleCheck as CheckCircle2 } from "@/components/animate-ui/icons/circle-check";
 import { ChevronDown } from "@/components/animate-ui/icons/chevron-down";
@@ -113,6 +113,205 @@ export const VPS_WIZARD_STEPS: { step: Step; label: string }[] = [
   { step: "network", label: "Network" },
   { step: "snapshot", label: "Snapshot Protection" },
 ];
+
+/** The one step that has to be filled in before checkout is possible. */
+export const VPS_REQUIRED_STEP: Step = "os";
+
+/** Where the Review screen sits — one past the last real step. */
+export const VPS_REVIEW_INDEX = VPS_WIZARD_STEPS.length;
+
+/* An icon and a one-line "why you'd open this" per step, so a rail row
+   has something to recognize besides its number. */
+export const VPS_STEP_META: Record<
+  string,
+  { icon: ComponentType<{ className?: string }>; hint: string }
+> = {
+  resource: { icon: Cpu, hint: "Size of the machine" },
+  os: { icon: ServerIcon, hint: "Name and operating system" },
+  location: { icon: MapPin, hint: "Which datacenter" },
+  ssh: { icon: KeyRound, hint: "How you log in" },
+  network: { icon: Globe, hint: "How it's reached" },
+  snapshot: { icon: Camera, hint: "Backups of the disk" },
+};
+
+export function vpsStepIcon(step: Step) {
+  return VPS_STEP_META[step]?.icon ?? ServerIcon;
+}
+
+export type VpsStepState = "idle" | "active" | "done";
+
+/* The numbered dot on the rail. A finished step shows a tick rather
+   than its number — the number is only useful while it's ahead of
+   you. */
+export function VpsStepDot({
+  index,
+  state,
+  size = "md",
+}: {
+  index: number;
+  state: VpsStepState;
+  size?: "sm" | "md";
+}) {
+  const dim = size === "sm" ? "h-6 w-6 text-[11px]" : "h-8 w-8 text-[12px]";
+  const look =
+    state === "active"
+      ? "border-transparent bg-[#1C75BC] text-white shadow-sm shadow-[#1C75BC]/30"
+      : state === "done"
+      ? "border-transparent bg-emerald-500 text-white"
+      : "border-zinc-200 bg-white text-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-500";
+  return (
+    <span
+      className={
+        "flex shrink-0 items-center justify-center rounded-full border font-semibold motion-safe:transition-colors " +
+        dim +
+        " " +
+        look
+      }
+    >
+      {state === "done" ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : index + 1}
+    </span>
+  );
+}
+
+export interface VpsChargeRow {
+  step: Step;
+  label: string;
+  detail: string;
+  price: number;
+}
+
+/* The running total as one charge per line — compact enough to live in
+   a strip at the bottom of a layout that has no summary column. */
+export function VpsBreakdownPanel({
+  rows,
+  specLine,
+  className = "",
+}: {
+  rows: VpsChargeRow[];
+  specLine: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={
+        "overflow-hidden border-zinc-200 bg-white shadow-lg shadow-zinc-900/5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200 dark:border-zinc-800 dark:bg-zinc-950 " +
+        className
+      }
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-2.5 dark:border-zinc-800">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+          What you&apos;re paying for
+        </p>
+        <p className="truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">{specLine}</p>
+      </div>
+      <ul className="divide-y divide-zinc-50 px-5 dark:divide-zinc-900">
+        {rows.map((row, idx) => {
+          const RowIcon = vpsStepIcon(row.step);
+          return (
+            <li key={`${row.label}-${idx}`} className="flex items-center gap-3 py-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-800">
+                <RowIcon className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                  {row.label}
+                </span>
+                <span className="block truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">
+                  {row.detail}
+                </span>
+              </span>
+              <span className="shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                {row.price.toLocaleString()} KHR
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="px-5 pb-3 text-[11.5px] text-zinc-400 dark:text-zinc-500">
+        Billed monthly. Cancel or resize any time.
+      </p>
+    </div>
+  );
+}
+
+/* The total + actions, pinned to the bottom of the step column, and
+   expandable into the breakdown above — the price is always in view
+   without a column of its own, and "what makes it up?" is one tap
+   away rather than a different screen. */
+export function VpsStickyTotalBar({
+  total,
+  rows,
+  specLine,
+  children,
+}: {
+  total: number;
+  rows: VpsChargeRow[];
+  specLine: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="sticky bottom-0 mt-4">
+      {open && (
+        <VpsBreakdownPanel
+          rows={rows}
+          specLine={specLine}
+          className="max-h-[55vh] overflow-y-auto rounded-t-2xl border border-b-0"
+        />
+      )}
+      <div
+        className={
+          "flex flex-wrap items-center justify-between gap-3 border border-zinc-200 bg-white px-5 py-3.5 shadow-lg shadow-zinc-900/5 dark:border-zinc-800 dark:bg-zinc-950 " +
+          (open ? "rounded-b-2xl" : "rounded-2xl")
+        }
+      >
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="-m-1 flex items-center gap-2 rounded-lg p-1 text-left motion-safe:transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900"
+        >
+          <span>
+            <span className="block text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+              Running total
+            </span>
+            <span className="block text-xl font-bold leading-tight text-zinc-900 dark:text-zinc-50">
+              {total.toLocaleString()} KHR
+              <span className="text-[13px] font-medium text-zinc-500">/mo</span>
+            </span>
+          </span>
+          <span className="flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#1C75BC] dark:bg-zinc-800 dark:text-[#6FA8D8]">
+            {open ? "Hide" : `${rows.length} ${rows.length === 1 ? "item" : "items"}`}
+            <ChevronDown
+              className={
+                "h-3.5 w-3.5 motion-safe:transition-transform " + (open ? "rotate-180" : "")
+              }
+            />
+          </span>
+        </button>
+        <div className="flex items-center gap-2">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Red "Required" until the one required step is filled in, then green. */
+export function VpsStepBadge({ step, canCheckout }: { step: Step; canCheckout: boolean }) {
+  if (step !== VPS_REQUIRED_STEP) return null;
+  return (
+    <span
+      className={
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide " +
+        (canCheckout
+          ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+          : "bg-red-50 text-red-500 dark:bg-red-500/10 dark:text-red-400")
+      }
+    >
+      {canCheckout && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+      {canCheckout ? "Completed" : "Required"}
+    </span>
+  );
+}
 
 /* Scaling a server past what its plan includes. The per-unit rates
    aren't invented — they're the rate card's own implied pricing:
@@ -353,118 +552,6 @@ export function customPlan(chosen: Record<string, number>): PricingPlan {
       ["Bandwidth", `${vcpu * 2} TB`],
     ],
   };
-}
-
-/* The wizard runs top to bottom as a vertical accordion instead of a
-   side step bar: each step is its own row. A step already finished
-   collapses down to a one-line summary of what was picked — the whole
-   row is a dropdown trigger (chevron on the right, like "Change Plan"
-   elsewhere in this flow) that reopens it in place. The step being
-   worked on right now stays fully expanded; anything still ahead
-   renders as a dimmed, unopened row so the order of what's left stays
-   visible without inviting you to skip into it. */
-function VpsWizardStepRow({
-  index,
-  label,
-  required,
-  complete,
-  expanded,
-  summary,
-  onToggle,
-  nextLabel,
-  onNext,
-  children,
-}: {
-  index: number;
-  label: string;
-  // Only the step that actually blocks checkout gets called out; every
-  // other row already has a usable default, so opening it is a choice,
-  // not a chore.
-  required?: boolean;
-  /** For a required step: whether it's been filled in yet. */
-  complete?: boolean;
-  expanded: boolean;
-  summary?: string;
-  onToggle: () => void;
-  // Label of the row this one hands off to; absent on the last step,
-  // where the right rail's Checkout is the only thing left to do.
-  nextLabel?: string;
-  onNext?: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center gap-3 px-4 py-3.5 text-left motion-safe:transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 dark:hover:bg-zinc-900"
-      >
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-zinc-200 text-[12px] font-semibold text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-          {index + 1}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-            {label}
-            {/* A required step says where it stands: red until it's
-                filled in, green once it is. Optional rows stay quiet —
-                colouring those would make the one thing that actually
-                blocks checkout harder to spot, not easier. */}
-            {required ? (
-              <span
-                className={
-                  "inline-flex items-center gap-1 text-[11px] font-semibold " +
-                  (complete
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-red-500 dark:text-red-400")
-                }
-              >
-                {complete && <Check className="h-3 w-3" strokeWidth={3} />}
-                {complete ? "Completed" : "Required"}
-              </span>
-            ) : (
-              <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                Optional
-              </span>
-            )}
-          </p>
-          {/* The picked-value line is what a collapsed row exists to
-              show; expanded, the controls below say it better. */}
-          {!expanded && summary && (
-            <p className="mt-0.5 truncate text-[12px] text-zinc-500 dark:text-zinc-400">{summary}</p>
-          )}
-        </div>
-        {/* Points down when there's something to open, flips up once
-            open — the row stays open until this is clicked again. */}
-        <ChevronDown
-          className={
-            "h-4 w-4 shrink-0 text-[#1C75BC] motion-safe:transition-transform dark:text-[#6FA8D8] " +
-            (expanded ? "rotate-180" : "")
-          }
-          animateOnHover
-        />
-      </button>
-      {expanded && (
-        <div className="border-t border-zinc-100 px-4 pb-4 pt-4 dark:border-zinc-800">
-          {children}
-          {onNext && (
-            <div className="mt-4 flex justify-end">
-              <Button
-                variant="brand"
-                onClick={onNext}
-                // The row it opens is right below and already labelled,
-                // so the button only has to say what it does.
-                aria-label={nextLabel ? `Next: ${nextLabel}` : "Next"}
-                className="h-9 px-5 text-sm"
-              >
-                Next
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 // One-line "here's what you picked" text for a collapsed, already-done
@@ -1027,7 +1114,8 @@ const VPS_NETWORK_OPTIONS: {
     id: "private",
     label: "Private Network",
     what: "A closed network only your own servers can see — no public access.",
-    why: "Let a server talk to your database or another server without going over the public internet, and without spending your transfer quota.",
+    why: "Every server is built with one, free. Servers reach each other on it without going over the public internet, so it's faster and doesn't spend your transfer quota.",
+    included: true,
   },
 ];
 
@@ -1115,14 +1203,16 @@ export function VpsNetworkStep({
   onBuy: () => void;
 }) {
   const ipv4 = VPS_NETWORK_OPTIONS.find((o) => o.id === "ipv4")!;
-  const soon = VPS_NETWORK_OPTIONS.filter((o) => !o.included);
+  // Comes with the server and can't be turned off, so it's shown
+  // ticked and locked rather than offered as a choice.
+  const alwaysOn = VPS_NETWORK_OPTIONS.filter((o) => o.included && o.id !== "ipv4");
   const nothingPicked = !useFreeIp && selectedIps.length === 0;
 
   return (
     <>
       <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-        How this server can be reached. Pick the addresses it gets: the free one, any you already
-        own, or buy another. Private networking is on the way.
+        How this server can be reached. Pick the public addresses it gets — the free one, any you
+        already own, or buy another. Its private network is created with it.
       </p>
 
       {/* Free / already bought / buy new are three ways of answering
@@ -1208,17 +1298,20 @@ export function VpsNetworkStep({
       </div>
 
       <div className="mt-2 space-y-2">
-        {soon.map((o) => (
+        {alwaysOn.map((o) => (
           <div key={o.id} className="rounded-lg border border-zinc-200 px-3 py-3 dark:border-zinc-800">
             <div className="flex items-start gap-3">
-              <Checkbox id={`network-${o.id}`} checked={false} disabled className="mt-0.5 shrink-0" />
+              {/* Ticked and disabled: it's a fact about the server, not
+                  an option — unticking it isn't something we could
+                  honour, so it isn't offered. */}
+              <Checkbox id={`network-${o.id}`} checked disabled className="mt-0.5 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
                     {o.label}
                   </span>
-                  <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-                    Coming soon
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
+                    Included · free
                   </span>
                 </div>
                 <p className="mt-1 text-[12.5px] leading-snug text-zinc-600 dark:text-zinc-300">
@@ -1923,27 +2016,18 @@ export function SubscribePage({
      any order, and nothing auto-closes behind your back. Only Server
      Details (hostname + OS) genuinely has to be filled in, so it's
      what the Checkout button waits on. */
-  const [expandedVpsSteps, setExpandedVpsSteps] = useState<Step[]>(() => [
-    VPS_WIZARD_STEPS[0].step,
-  ]);
-  function toggleVpsStep(target: Step) {
-    setExpandedVpsSteps((prev) =>
-      prev.includes(target) ? prev.filter((s) => s !== target) : [...prev, target]
-    );
-  }
-  /* With more than one row open at a time, only the bottom-most open
-     row carries "Next". A Next button on every open row reads as
-     several competing ways forward, and the one you're actually
-     working in is the last one you opened. */
-  const lastExpandedVpsStep = [...VPS_WIZARD_STEPS]
-    .reverse()
-    .find((s) => expandedVpsSteps.includes(s.step))?.step;
-  // "Next" is a hand-off, not a gate: it collapses the row you just
-  // finished and opens the following one, leaving every other row
-  // exactly as you left it.
-  function advanceVpsStep(current: Step, next: Step) {
-    setExpandedVpsSteps((prev) => [...prev.filter((s) => s !== current && s !== next), next]);
-  }
+  /* One step on screen at a time, with a rail down the left showing
+     the whole route and a Review screen at the end. The rail is
+     navigation, not a gate — any row jumps straight to its step, in
+     any order — but there's a single place to look at any moment, and
+     a stop before checkout where everything chosen is listed and
+     nothing has been charged yet. */
+  const [vpsStepIndex, setVpsStepIndex] = useState(0);
+  /* Every step you've opened stays open. Once a row has been visited
+     it's ticked on the rail and clickable forever after, so going back
+     to change something never costs you the way forward — the gate is
+     only ever in front of you, never behind. */
+  const [vpsVisited, setVpsVisited] = useState<number[]>([0]);
   const [tierId, setTierId] = useState(() => {
     // A new VPS only lists the first few plans, so a link pointing at
     // one past them would select a row that isn't on screen.
@@ -2061,6 +2145,65 @@ export function SubscribePage({
   // The only thing standing between here and checkout. OS always has a
   // family/version picked, so in practice this is "name your server".
   const canCheckoutVps = hostname.trim().length > 0 && Boolean(osFamily && osVersion);
+
+  /* Where the walk is, and the one-line summary each step reports —
+     the rail and the review list read the same function, so what a
+     step says about itself can't differ between the two places it's
+     shown. */
+  const onVpsReview = vpsStepIndex === VPS_REVIEW_INDEX;
+  const currentVpsStep = VPS_WIZARD_STEPS[vpsStepIndex] ?? VPS_WIZARD_STEPS[0];
+
+  /* The required step is a gate, not a warning. You can reach it and
+     everything before it freely, but nothing past it opens until it's
+     filled in — so the rail rows beyond it go dead and Next won't
+     move. Letting someone walk the whole flow and only discover at
+     checkout that one field was empty is the thing this prevents. */
+  const vpsRequiredIndex = VPS_WIZARD_STEPS.findIndex((s) => s.step === VPS_REQUIRED_STEP);
+  function vpsStepLocked(idx: number) {
+    // A step you've already been through is never shut again, even if
+    // the required field is later emptied — you'd be locked out of the
+    // very screens you'd use to look around while fixing it.
+    if (vpsVisited.includes(idx)) return false;
+    return !canCheckoutVps && idx > vpsRequiredIndex;
+  }
+  function goToVpsStep(idx: number) {
+    setVpsStepIndex(idx);
+    setVpsVisited((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+  }
+  function vpsSummaryFor(s: Step) {
+    return vpsStepSummary(s, {
+      tier,
+      province,
+      hostname,
+      osFamily,
+      osVersion,
+      sshKeys,
+      selectedSshKeyIds,
+      snapshotEnabled,
+      snapshotTierId,
+      specChoices,
+      specEnabled: addOnsActive,
+      extraIps,
+      useFreeIp,
+    });
+  }
+
+  /* A free tier skips payment but configures the same server, so both
+     paths hand over the same payload. */
+  function checkoutVps() {
+    if (isFree) {
+      onDone(tier.id, undefined, {
+        hostname,
+        os: `${osFamily} ${osVersion}`,
+        region: province,
+        snapshotEnabled,
+        snapshotTierId: snapshotEnabled ? snapshotTier.id : undefined,
+        specs: purchasedSpecs,
+      });
+    } else {
+      setVpsPaymentDialogOpen(true);
+    }
+  }
   // One checkout, two subscriptions: the server plan plus snapshot
   // protection when it's switched on. Every VPS price shown from here
   // on — rail total, Checkout button, payment dialog — is this number.
@@ -2080,6 +2223,42 @@ export function SubscribePage({
     memory: resolvedSpecs["RAM"],
     storage: resolvedSpecs["SSD Storage"],
   };
+
+  /* The running total as one charge per line. The layout trades the
+     summary column for page width, so the total has to be able to
+     live in a strip — and a strip is only honest if it can show what
+     makes it up. */
+  const vpsBreakdown: { step: Step; label: string; detail: string; price: number }[] = [
+    { step: "resource", label: "Plan", detail: tier.name, price: tier.priceKHR },
+  ];
+  if (specExtraKHR > 0) {
+    vpsBreakdown.push({
+      step: "resource",
+      label: "Add-ons",
+      detail: "Service Specification",
+      price: specExtraKHR,
+    });
+  }
+  if (extraIps > 0) {
+    vpsBreakdown.push({
+      step: "network",
+      label: "IP Address",
+      detail: `${extraIps} extra`,
+      price: extraIps * EXTRA_IP_PRICE_KHR,
+    });
+  }
+  if (snapshotEnabled) {
+    vpsBreakdown.push({
+      step: "snapshot",
+      label: "Snapshot",
+      detail: snapshotTier.name,
+      price: snapshotTier.priceKHR,
+    });
+  }
+  const vpsSpecLine = ["vCPU", "RAM", "SSD Storage"]
+    .map((k) => resolvedSpecs[k])
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div>
@@ -2122,164 +2301,263 @@ export function SubscribePage({
           </div>
         )}
 
-        {/* The brand-new VPS config — CPU, Location, Server Details,
-            SSH Key, Networking as plain stacked cards. There's no
-            step-through: every row already holds a working default and
-            opens/closes on its own chevron, collapsed showing a
-            one-line summary of what it's set to. Only Server Details
-            is required, and the right rail's Checkout button is the
-            single action for the whole page. */}
+        {/* The brand-new VPS config, as a guided walk with a review at
+            the end: one step on screen, the whole route on the rail to
+            its left, and a last screen listing every choice with an
+            Edit beside it before anything is charged. The rail is
+            navigation rather than a gate — any step is reachable in any
+            order — but there's only ever one thing to look at. */}
         {isNewVps && (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
-            <div className="min-w-0 space-y-3 lg:col-span-2">
-              {VPS_WIZARD_STEPS.map((s, i) => (
-                <VpsWizardStepRow
-                  key={s.step}
-                  index={i}
-                  label={s.label}
-                  required={s.step === "os"}
-                  complete={s.step === "os" ? canCheckoutVps : undefined}
-                  expanded={expandedVpsSteps.includes(s.step)}
-                  summary={vpsStepSummary(s.step, {
-                    tier,
-                    province,
-                    hostname,
-                    osFamily,
-                    osVersion,
-                    sshKeys,
-                    selectedSshKeyIds,
-                    snapshotEnabled,
-                    snapshotTierId,
-                    specChoices,
-                    specEnabled: addOnsActive,
-                    extraIps,
-                    useFreeIp,
-                  })}
-                  onToggle={() => toggleVpsStep(s.step)}
-                  nextLabel={VPS_WIZARD_STEPS[i + 1]?.label}
-                  onNext={
-                    VPS_WIZARD_STEPS[i + 1] && s.step === lastExpandedVpsStep
-                      ? () => advanceVpsStep(s.step, VPS_WIZARD_STEPS[i + 1].step)
-                      : undefined
+          /* The min-height is what makes the total bar pin rather than
+             merely trail the content: `sticky bottom-0` only has room
+             to stick while its container reaches past the fold, and a
+             short step (Location is two lines) otherwise leaves the
+             price floating mid-page. */
+          <div className="flex min-h-[calc(100vh-14rem)] flex-col">
+          <div className="grid flex-1 grid-cols-1 items-start gap-6 lg:grid-cols-[232px_minmax(0,1fr)]">
+            {/* The route, including the stop at the end. */}
+            <nav className="min-w-0 lg:sticky lg:top-0">
+              <ol className="relative">
+                {[...VPS_WIZARD_STEPS, { step: "review" as Step, label: "Review & confirm" }].map(
+                  (s, idx) => {
+                    const active = idx === vpsStepIndex;
+                    // Ticked because you've been there, not because
+                    // the cursor happens to be further along.
+                    const behind = !active && vpsVisited.includes(idx);
+                    const locked = vpsStepLocked(idx);
+                    const RowIcon = idx === VPS_REVIEW_INDEX ? Check : vpsStepIcon(s.step);
+                    return (
+                      <li key={s.label} className="relative">
+                        {/* The line only runs between real steps — it
+                            stops where the route stops. */}
+                        {idx < VPS_REVIEW_INDEX && (
+                          <span
+                            aria-hidden
+                            className={
+                              "absolute left-[22px] top-[30px] bottom-[-6px] w-0.5 rounded-full motion-safe:transition-colors " +
+                              (behind ? "bg-[#1C75BC]" : "bg-zinc-200 dark:bg-zinc-700")
+                            }
+                          />
+                        )}
+                        <button
+                          type="button"
+                          disabled={locked}
+                          onClick={() => goToVpsStep(idx)}
+                          aria-current={active ? "step" : undefined}
+                          title={locked ? "Name your server first" : undefined}
+                          className={
+                            "relative flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left motion-safe:transition-colors " +
+                            (active
+                              ? "bg-[#EFF6FF] dark:bg-zinc-800"
+                              : locked
+                              ? "cursor-not-allowed opacity-40"
+                              : "hover:bg-zinc-50 dark:hover:bg-zinc-900")
+                          }
+                        >
+                          <VpsStepDot
+                            index={idx}
+                            state={active ? "active" : behind ? "done" : "idle"}
+                            size="sm"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              <RowIcon
+                                className={
+                                  "h-3 w-3 shrink-0 " +
+                                  (active ? "text-[#1C75BC] dark:text-[#6FA8D8]" : "text-zinc-400")
+                                }
+                              />
+                              <span
+                                className={
+                                  "truncate text-[13px] font-semibold " +
+                                  (active
+                                    ? "text-[#1C75BC] dark:text-[#6FA8D8]"
+                                    : "text-zinc-900 dark:text-zinc-100")
+                                }
+                              >
+                                {s.label}
+                              </span>
+                            </span>
+                            {idx < VPS_REVIEW_INDEX && (
+                              <span className="mt-0.5 flex items-center gap-1.5">
+                                <span className="min-w-0 truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">
+                                  {vpsSummaryFor(s.step) ?? VPS_STEP_META[s.step]?.hint}
+                                </span>
+                                <VpsStepBadge step={s.step} canCheckout={canCheckoutVps} />
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      </li>
+                    );
                   }
-                >
-                  {s.step === "resource" && (
-                    <VpsResourceStep
-                      tierId={tierId}
-                      onSelectTier={setTierId}
-                      tier={presetTier}
-                      planMode={vpsPlanMode}
-                      onPlanModeChange={setVpsPlanMode}
-                      customChoices={customSpecChoices}
-                      onCustomChange={(key, qty) =>
-                        setCustomSpecChoices((prev) => ({ ...prev, [key]: qty }))
-                      }
-                      specEnabled={specEnabled}
-                      onSpecEnabledChange={setSpecEnabled}
-                      specChoices={specChoices}
-                      onSpecChange={(key, added) =>
-                        setSpecChoices((prev) => ({ ...prev, [key]: added }))
-                      }
+                )}
+              </ol>
+            </nav>
+
+            <div className="min-w-0">
+              <Card className="rounded-2xl">
+                <div className="flex items-start gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFF6FF] dark:bg-zinc-800">
+                    {onVpsReview ? (
+                      <Check className="h-5 w-5 text-[#1C75BC] dark:text-[#6FA8D8]" />
+                    ) : (
+                      (() => {
+                        const StepIcon = vpsStepIcon(currentVpsStep.step);
+                        return <StepIcon className="h-5 w-5 text-[#1C75BC] dark:text-[#6FA8D8]" />;
+                      })()
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-50">
+                        {onVpsReview ? "Review & confirm" : currentVpsStep.label}
+                      </h3>
+                      {!onVpsReview && (
+                        <VpsStepBadge step={currentVpsStep.step} canCheckout={canCheckoutVps} />
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
+                      {onVpsReview
+                        ? "Everything you've chosen, before anything is charged."
+                        : `Step ${vpsStepIndex + 1} of ${VPS_WIZARD_STEPS.length} · ${
+                            VPS_STEP_META[currentVpsStep.step]?.hint
+                          }`}
+                    </p>
+                  </div>
+                </div>
+
+                {onVpsReview ? (
+                  /* The plan and what it costs, and nothing else. The
+                     rail already carries every step's current value and
+                     jumps straight to it, so a second editable list of
+                     the same six rows was the same information twice —
+                     and the one place it differed was where it broke. */
+                  <div className="mt-4 space-y-4">
+                    <VpsPlanSummaryCard tier={tier} specOverride={resolvedSpecs} />
+                    <VpsBreakdownPanel
+                      rows={vpsBreakdown}
+                      specLine={vpsSpecLine}
+                      className="rounded-xl border"
                     />
-                  )}
-                  {s.step === "location" && (
-                    <VpsLocationStep province={province} onProvinceChange={setProvince} />
-                  )}
-                  {s.step === "os" && (
-                    <VpsServerDetailsStep
-                      hostname={hostname}
-                      onHostnameChange={setHostname}
-                      osFamily={osFamily}
-                      onOsFamilyChange={selectOsFamily}
-                      osVersion={osVersion}
-                      onOsVersionChange={setOsVersion}
-                    />
-                  )}
-                  {s.step === "ssh" && (
-                    <VpsSshKeyStep
-                      sshKeys={sshKeys}
-                      selectedSshKeyIds={selectedSshKeyIds}
-                      onSelect={selectExistingSshKey}
-                      onRemove={removeSshKey}
-                      onOpenDialog={() => setSshDialogOpen(true)}
-                    />
-                  )}
-                  {s.step === "network" && (
-                    <VpsNetworkStep
-                      useFreeIp={useFreeIp}
-                      onUseFreeIpChange={setUseFreeIp}
-                      availableIps={availableIps}
-                      selectedIps={selectedIps}
-                      onAttach={(id) => setSelectedIpIds((prev) => [...prev, id])}
-                      onDetach={(id) =>
-                        setSelectedIpIds((prev) => prev.filter((x) => x !== id))
-                      }
-                      onBuy={() => setBuyIpConfirmOpen(true)}
-                    />
-                  )}
-                  {s.step === "snapshot" && (
-                    <VpsSnapshotStep
-                      enabled={snapshotEnabled}
-                      onEnabledChange={setSnapshotEnabled}
-                      tierId={snapshotTierId}
-                      onSelectTier={setSnapshotTierId}
-                    />
-                  )}
-                </VpsWizardStepRow>
-              ))}
-            </div>
-            {/* The plan + total + Checkout follow you down the page —
-                the whole left column is long enough that the price
-                you're changing would otherwise scroll out of sight.
-                `top-0` is measured against the app's scrolling <main>,
-                and the column scrolls internally if it ever outgrows
-                the viewport. */}
-            <div className="min-w-0 space-y-4 lg:sticky lg:top-0 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
-              <VpsPlanSummaryCard tier={tier} specOverride={resolvedSpecs} />
-              <VpsCostSummary
-                tier={tier}
-                specChoices={specChoices}
-                specEnabled={addOnsActive}
-                extraIps={extraIps}
-                snapshotEnabled={snapshotEnabled}
-                snapshotTier={snapshotTier}
-                total={vpsTotalKHR}
-              />
-              <Card>
-                <p className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
-                  {canCheckoutVps ? "Ready to check out" : "Almost there"}
-                </p>
-                <p className="mt-1 text-[12.5px] text-zinc-500 dark:text-zinc-400">
-                  {canCheckoutVps
-                    ? "Everything else is already set — check out to provision this server."
-                    : "Name your server under Server Details to unlock checkout."}
-                </p>
-                <Button
-                  variant="brand"
-                  disabled={!canCheckoutVps}
-                  onClick={() => {
-                    if (isFree) {
-                      // A free tier skips payment but configures the
-                      // same server, so it carries the same payload
-                      // the paid path hands over.
-                      onDone(tier.id, undefined, {
-                        hostname,
-                        os: `${osFamily} ${osVersion}`,
-                        region: province,
-                        snapshotEnabled,
-                        snapshotTierId: snapshotEnabled ? snapshotTier.id : undefined,
-                        specs: purchasedSpecs,
-                      });
-                    } else {
-                      setVpsPaymentDialogOpen(true);
-                    }
-                  }}
-                  className="mt-3 h-10 w-full text-sm"
-                >
-                  {isFree ? "Activate" : `Checkout · ${vpsTotalKHR.toLocaleString()} KHR/mo`}
-                </Button>
+                    <p className="text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                      To change anything, use Back or pick the step on the left — nothing is
+                      charged until you check out.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-4">
+                    {currentVpsStep.step === "resource" && (
+                      <VpsResourceStep
+                        tierId={tierId}
+                        onSelectTier={setTierId}
+                        tier={presetTier}
+                        planMode={vpsPlanMode}
+                        onPlanModeChange={setVpsPlanMode}
+                        customChoices={customSpecChoices}
+                        onCustomChange={(key, qty) =>
+                          setCustomSpecChoices((prev) => ({ ...prev, [key]: qty }))
+                        }
+                        specEnabled={specEnabled}
+                        onSpecEnabledChange={setSpecEnabled}
+                        specChoices={specChoices}
+                        onSpecChange={(key, added) =>
+                          setSpecChoices((prev) => ({ ...prev, [key]: added }))
+                        }
+                      />
+                    )}
+                    {currentVpsStep.step === "location" && (
+                      <VpsLocationStep province={province} onProvinceChange={setProvince} />
+                    )}
+                    {currentVpsStep.step === "os" && (
+                      <VpsServerDetailsStep
+                        hostname={hostname}
+                        onHostnameChange={setHostname}
+                        osFamily={osFamily}
+                        onOsFamilyChange={selectOsFamily}
+                        osVersion={osVersion}
+                        onOsVersionChange={setOsVersion}
+                      />
+                    )}
+                    {currentVpsStep.step === "ssh" && (
+                      <VpsSshKeyStep
+                        sshKeys={sshKeys}
+                        selectedSshKeyIds={selectedSshKeyIds}
+                        onSelect={selectExistingSshKey}
+                        onRemove={removeSshKey}
+                        onOpenDialog={() => setSshDialogOpen(true)}
+                      />
+                    )}
+                    {currentVpsStep.step === "network" && (
+                      <VpsNetworkStep
+                        useFreeIp={useFreeIp}
+                        onUseFreeIpChange={setUseFreeIp}
+                        availableIps={availableIps}
+                        selectedIps={selectedIps}
+                        onAttach={(id) => setSelectedIpIds((prev) => [...prev, id])}
+                        onDetach={(id) =>
+                          setSelectedIpIds((prev) => prev.filter((x) => x !== id))
+                        }
+                        onBuy={() => setBuyIpConfirmOpen(true)}
+                      />
+                    )}
+                    {currentVpsStep.step === "snapshot" && (
+                      <VpsSnapshotStep
+                        enabled={snapshotEnabled}
+                        onEnabledChange={setSnapshotEnabled}
+                        tierId={snapshotTierId}
+                        onSelectTier={setSnapshotTierId}
+                      />
+                    )}
+                  </div>
+                )}
               </Card>
+
             </div>
+          </div>
+
+          {/* Full width, under both columns: the price belongs to the
+              whole purchase, not to the step you happen to be on, and
+              a bar narrower than the page it summarises reads like it
+              belongs to one column. */}
+          <VpsStickyTotalBar
+                total={vpsTotalKHR}
+                rows={vpsBreakdown}
+                specLine={vpsSpecLine}
+              >
+            <Button
+              variant="outline"
+              disabled={vpsStepIndex === 0}
+              onClick={() => goToVpsStep(vpsStepIndex - 1)}
+              className="h-11 text-sm"
+            >
+              Back
+            </Button>
+            {onVpsReview ? (
+              <Button
+                variant="brand"
+                disabled={!canCheckoutVps}
+                onClick={checkoutVps}
+                className="h-11 px-6 text-sm font-semibold"
+              >
+                Done
+              </Button>
+            ) : (
+              <Button
+                variant="brand"
+                /* Nothing past the required step opens until it's
+                   filled in — the gate is here as well as on the rail,
+                   so there's no way around it. The label stays "Next"
+                   either way; the reason it's shut is spelled out on
+                   the step itself, not on the button. */
+                disabled={vpsStepLocked(vpsStepIndex + 1)}
+                onClick={() => goToVpsStep(vpsStepIndex + 1)}
+                className="h-11 px-6 text-sm font-semibold"
+              >
+                Next
+              </Button>
+            )}
+          </VpsStickyTotalBar>
           </div>
         )}
 
