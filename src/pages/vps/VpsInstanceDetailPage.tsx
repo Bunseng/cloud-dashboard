@@ -331,7 +331,7 @@ function PublicNetworkPanel({
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
-              Public IPv4
+              Public network
             </p>
             <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
               One per server. Buy more under VPS → IP Address, then swap this one for it.

@@ -271,6 +271,14 @@ export function findUserByEmail(email: string): CloudUser | undefined {
   return CLOUD_USERS.find((u) => u.email.toLowerCase() === needle);
 }
 
+/** What a Cloud ID looks like, so a field can tell one from an email. */
+export const CLOUD_ID_RE = /^CLD-\d{4,}$/i;
+
+export function findUserByCloudId(cloudId: string): CloudUser | undefined {
+  const needle = cloudId.trim().toLowerCase();
+  return CLOUD_USERS.find((u) => u.cloudId.toLowerCase() === needle);
+}
+
 let nextInviteId = 1;
 function makeInviteId() {
   return `inv-${Date.now()}-${nextInviteId++}`;

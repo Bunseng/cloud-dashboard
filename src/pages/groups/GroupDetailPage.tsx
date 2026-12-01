@@ -42,6 +42,8 @@ import {
   CLOUD_USERS,
   declineInvite,
   findUserByEmail,
+  findUserByCloudId,
+  CLOUD_ID_RE,
   GROUP_INVITES,
   GROUP_ROLES,
   GROUPS,
@@ -67,12 +69,18 @@ const ROLE_TONE: Record<GroupRole, string> = {
   Member: "text-zinc-600 dark:text-zinc-400",
 };
 
-/* Invite User — right-side Drawer. You invite by email, the address
-   you already know for a colleague, rather than a Cloud ID you'd have
-   to go and ask them for. If it belongs to an existing Cloud+ account
-   we say whose, so a typo that happens to be valid is still caught;
-   if it doesn't, the invite is still sent — they join once they've
-   made an account, same as every other invite-a-teammate flow. */
+/* Invite User — right-side Drawer. One field takes either an email
+   address or a Cloud ID, because which one you have to hand depends on
+   who you're inviting: a colleague's address you already know, a
+   Cloud ID someone pasted to you from their own account page.
+
+   The two aren't symmetrical, and the field says so. An email that
+   belongs to no account is still a real invite — they join once
+   they've signed up. A Cloud ID that matches nothing is just a typo:
+   there's no address to send anything to, so it can't be sent.
+
+   Either way, when an account is found we name it, so a typo that
+   happens to be well-formed is still caught before the invite goes. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function InviteUserDrawer({
@@ -99,16 +107,30 @@ function InviteUserDrawer({
   }, [open]);
 
   const trimmed = email.trim();
-  const lower = trimmed.toLowerCase();
-  const wellFormed = EMAIL_RE.test(trimmed);
-  const matchedUser = wellFormed ? findUserByEmail(trimmed) : undefined;
+  const looksLikeCloudId = CLOUD_ID_RE.test(trimmed);
+  const wellFormed = looksLikeCloudId || EMAIL_RE.test(trimmed);
+  const matchedUser = looksLikeCloudId
+    ? findUserByCloudId(trimmed)
+    : wellFormed
+    ? findUserByEmail(trimmed)
+    : undefined;
+
+  /* A Cloud ID is only ever a stand-in for the account's address —
+     that's what the invite is sent to and keyed on, so the rest of
+     the flow never has to know which one was typed. */
+  const inviteEmail = matchedUser?.email ?? trimmed;
+  const lower = inviteEmail.toLowerCase();
+
+  // A Cloud ID that matches nothing can't be invited: there's no
+  // address behind it to send to.
+  const unknownCloudId = looksLikeCloudId && !matchedUser;
   const alreadyMember = existingEmails.some((e) => e.toLowerCase() === lower);
   const alreadyInvited = pendingEmails.some((e) => e.toLowerCase() === lower);
-  const valid = wellFormed && !alreadyMember && !alreadyInvited;
+  const valid = wellFormed && !unknownCloudId && !alreadyMember && !alreadyInvited;
 
   function submit() {
     if (!valid) return;
-    onInvite(trimmed, role);
+    onInvite(inviteEmail, role);
     onOpenChange(false);
   }
 
@@ -118,7 +140,7 @@ function InviteUserDrawer({
         <SheetHeader>
           <SheetTitle>Invite User</SheetTitle>
           <SheetDescription>
-            Send an invite to an email address — they join this group once they
+            Invite by email address or Cloud ID — they join this group once they
             accept it from their own Group Members page.
           </SheetDescription>
         </SheetHeader>
@@ -126,21 +148,27 @@ function InviteUserDrawer({
         <div className="mt-3 flex-1 space-y-5 overflow-y-auto">
           <div>
             <Label htmlFor="invite-email" className="text-zinc-900 dark:text-zinc-100">
-              Email<span className="ml-0.5 text-red-500">*</span>
+              Email or Cloud ID<span className="ml-0.5 text-red-500">*</span>
             </Label>
             <Input
               id="invite-email"
-              type="email"
+              /* Not type="email" any more — the browser would reject a
+                 Cloud ID as malformed before this field ever sees it. */
               autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
+              placeholder="name@company.com or CLD-10234"
               className="mt-2 text-[13px]"
             />
             {trimmed &&
               (!wellFormed ? (
                 <p className="mt-2 text-xs text-red-500">
-                  That doesn&apos;t look like an email address.
+                  Enter an email address, or a Cloud ID like CLD-10234.
+                </p>
+              ) : unknownCloudId ? (
+                <p className="mt-2 text-xs text-red-500">
+                  No Cloud+ account has that ID. Check it with them, or invite
+                  them by email instead.
                 </p>
               ) : alreadyMember ? (
                 <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
@@ -160,8 +188,12 @@ function InviteUserDrawer({
                     <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                       {matchedUser.name}
                     </p>
-                    <p className="truncate font-mono text-[12px] text-zinc-500 dark:text-zinc-400">
-                      {matchedUser.cloudId}
+                    {/* Both identifiers, whichever one was typed —
+                        the invite goes to the address, so it's shown
+                        even when the Cloud ID is what you entered. */}
+                    <p className="truncate text-[12px] text-zinc-500 dark:text-zinc-400">
+                      <span className="font-mono">{matchedUser.cloudId}</span> ·{" "}
+                      {matchedUser.email}
                     </p>
                   </div>
                 </div>

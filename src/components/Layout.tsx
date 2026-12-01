@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { GROUPS } from "../data/groups";
+import { useAccess } from "../context/AccessContext";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
@@ -124,6 +125,16 @@ export function Layout({
   } else {
     breadcrumb = [page === "home" ? "Home" : "Dashboard"];
   }
+
+  /* Viewing as a Group hides the services it isn't allowed. A hidden
+     page is still a working route, so landing on one — by switching
+     while standing there, or by following an old link — sends you
+     Home rather than leaving you on a screen the nav says you can't
+     reach. */
+  const { allowsPage } = useAccess();
+  useEffect(() => {
+    if (!allowsPage(page)) navigate("/", { replace: true });
+  }, [page, allowsPage, navigate]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-white dark:bg-zinc-950">

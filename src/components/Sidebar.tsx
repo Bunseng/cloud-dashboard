@@ -7,6 +7,7 @@ import { ChevronRight } from "@/components/animate-ui/icons/chevron-right";
 import { Ellipsis } from "@/components/animate-ui/icons/ellipsis";
 import { Plus } from "@/components/animate-ui/icons/plus";
 import { Power } from "@/components/animate-ui/icons/power";
+import { ShieldCheck, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +26,9 @@ import {
 import { Input } from "@/components/ui/input";
 
 import { FEATURES, MAIN_NAV, MANAGE_NAV } from "../data/nav";
+import { groupAccessFor, type ManageId } from "../data/groupAccess";
 import { useProject } from "../context/ProjectContext";
+import { useAccess } from "../context/AccessContext";
 import type { Project } from "../data/projects";
 import { CreateProjectDialog, ProjectSettingsDialog } from "../pages/ProjectDialogs";
 import { DEFAULT_ACCOUNT } from "../pages/ProfilePage";
@@ -97,6 +100,13 @@ export function Sidebar({
     removeProject,
     renameProjectById,
   } = useProject();
+  /* Whose eyes the app is being seen through. Owner by default, at
+     which point nothing below is filtered at all. */
+  const { groups, viewAsGroupId, viewAsGroup, setViewAsGroupId, allowsFeature, allowsManage } =
+    useAccess();
+  const visibleFeatures = FEATURES.filter((f) => allowsFeature(f.id));
+  const visibleManage = MANAGE_NAV.filter((m) => allowsManage(m.id as ManageId));
+
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectSearch, setProjectSearch] = useState("");
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
@@ -303,6 +313,116 @@ export function Sidebar({
           </DropdownMenuContent>
         </DropdownMenu>
 
+        {/* Viewing as — the same kind of switch as Project above it,
+            and the one thing on this page that does filter Feature:
+            pick a Group and the sidebar shows only what that group's
+            policies reach on the active project. */}
+        <div
+          className={
+            "flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
+            (collapsed ? "justify-center px-0" : "px-2")
+          }
+        >
+          <span>{collapsed ? "···" : "Viewing as"}</span>
+        </div>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              title={collapsed ? (viewAsGroup?.name ?? "Account owner") : undefined}
+              className={
+                menuButtonBase +
+                " " +
+                (collapsed ? "justify-center p-0 " : "") +
+                menuButtonInactive
+              }
+            >
+              <span
+                className={
+                  "flex h-5 w-5 shrink-0 items-center justify-center rounded " +
+                  (viewAsGroup
+                    ? "bg-amber-500 text-white"
+                    : "bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300")
+                }
+              >
+                {viewAsGroup ? (
+                  <Users className="h-3 w-3" />
+                ) : (
+                  <ShieldCheck className="h-3 w-3" />
+                )}
+              </span>
+              {!collapsed && (
+                <span className="flex-1 truncate text-left font-medium">
+                  {viewAsGroup?.name ?? "Account owner"}
+                </span>
+              )}
+              {!collapsed && <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-[240px] overflow-hidden rounded-xl p-0">
+            <p className="px-3 pt-2.5 text-[11px] font-medium uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+              Viewing as
+            </p>
+            <div className="p-1.5">
+              <DropdownMenuItem
+                onSelect={() => setViewAsGroupId(null)}
+                className="flex items-start gap-2 rounded-md py-1.5"
+              >
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">Account owner</span>
+                  <span className="block truncate text-[11.5px] text-zinc-400">
+                    Everything on the account
+                  </span>
+                </span>
+                {!viewAsGroup && (
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#1C75BC] dark:text-[#6FA8D8]" />
+                )}
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+
+              {groups.map((group) => {
+                const granted = groupAccessFor(group, activeProjectId).features.length;
+                const picked = group.id === viewAsGroupId;
+                return (
+                  <DropdownMenuItem
+                    key={group.id}
+                    onSelect={() => setViewAsGroupId(group.id)}
+                    className="flex items-start gap-2 rounded-md py-1.5"
+                  >
+                    <Users className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{group.name}</span>
+                      {/* Said here rather than discovered after
+                          switching — a group with no policies on this
+                          project leaves an empty Feature list, which
+                          looks broken unless you were told. */}
+                      <span className="block truncate text-[11.5px] text-zinc-400">
+                        {granted === 0
+                          ? "No services on this project"
+                          : `${granted} of ${FEATURES.length} services`}
+                      </span>
+                    </span>
+                    {picked && (
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#1C75BC] dark:text-[#6FA8D8]" />
+                    )}
+                  </DropdownMenuItem>
+                );
+              })}
+            </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {viewAsGroup && !collapsed && (
+          <p className="mb-2 mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+            Showing only what <span className="font-medium">{viewAsGroup.name}</span> is
+            allowed on {activeProject?.name ?? "this project"}.
+          </p>
+        )}
+        {!viewAsGroup && <div className="mb-2" />}
+
         {/* Primary */}
         <ul className="space-y-0.5">
           {MAIN_NAV.map((item) => {
@@ -329,18 +449,22 @@ export function Sidebar({
           })}
         </ul>
 
-        {/* Feature group label — a plain static header, not an action. */}
-        <div
-          className={
-            "mt-5 flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
-            (collapsed ? "justify-center px-0" : "px-2")
-          }
-        >
-          <span>{collapsed ? "···" : "Feature"}</span>
-        </div>
+        {/* Feature group label — a plain static header, not an action.
+            Hidden outright when a group reaches no service here, rather
+            than labelling an empty list. */}
+        {visibleFeatures.length > 0 && (
+          <div
+            className={
+              "mt-5 flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
+              (collapsed ? "justify-center px-0" : "px-2")
+            }
+          >
+            <span>{collapsed ? "···" : "Feature"}</span>
+          </div>
+        )}
 
         <ul className="space-y-0.5">
-          {FEATURES.map((item) => {
+          {visibleFeatures.map((item) => {
             const isOpen = openGroup === item.id && !collapsed;
             const children = [
               { label: item.resourceListLabel, onSelect: () => selectFeature(item) },
@@ -427,7 +551,7 @@ export function Sidebar({
         </div>
 
         <ul className="space-y-0.5">
-          {MANAGE_NAV.map((item) => {
+          {visibleManage.map((item) => {
             const isActive = page === item.id;
             return (
               <li key={item.id}>

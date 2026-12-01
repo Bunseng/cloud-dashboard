@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { AccountStats, useAccountSummary } from "../components/AccountStats";
 import { ClickableSurface } from "../components/atoms";
 import { INVOICE_RECORDS, type BillingRecord } from "../data/billing";
-import { FEATURES, type Feature } from "../data/nav";
+import { FEATURES, type Feature, type FeatureId } from "../data/nav";
+import { useAccess } from "../context/AccessContext";
 import { useFirstUser } from "../firstusersrc/FirstUserContext";
 
 /* ------------------------------------------------------------------ *
@@ -266,6 +267,13 @@ export function DashboardOverview({
 }) {
   const { isFirstUser } = useFirstUser();
   const summary = useAccountSummary();
+  // "Your services" lists the same four rows the sidebar does, so it
+  // answers to the same group access.
+  const { allowsFeature } = useAccess();
+  const visibleFeatures = FEATURES.filter((f) => allowsFeature(f.id));
+  /* An alert whose Review button opens a hidden service would be a
+     dead end — you'd land back on Home. Don't offer it. */
+  const attention = summary.attention.filter((r) => allowsFeature(r.category as FeatureId));
 
   const upcoming = summary.records
     .filter((r) => r.status.label === "Active" && r.amount > 0)
@@ -310,7 +318,7 @@ export function DashboardOverview({
       <div className="mt-6">
         <DashboardHero
           activeSubscriptions={summary.activeSubscriptions}
-          attentionCount={summary.attention.length}
+          attentionCount={attention.length}
           problemCount={summary.problems.length}
           nextChargeOn={summary.nextChargeOn}
         />
@@ -318,9 +326,9 @@ export function DashboardOverview({
 
       {/* Rendered only when something is actually off — a clean account
           never sees an alert row. */}
-      {summary.attention.length > 0 && (
+      {attention.length > 0 && (
         <AttentionPanel
-          items={summary.attention}
+          items={attention}
           onResolve={(r) => (r.status.tone === "red" ? onOpenTopUp() : onOpenService(r.category))}
         />
       )}
@@ -330,8 +338,13 @@ export function DashboardOverview({
       <div className="mt-8 grid items-start gap-5 lg:grid-cols-[1fr_320px]">
         <section>
           <h2 className="text-[15px] font-bold text-[#1b1b1d] dark:text-zinc-50">Your services</h2>
+          {visibleFeatures.length === 0 && (
+            <p className="mt-3 rounded-xl border border-dashed border-zinc-200 px-4 py-6 text-center text-[13px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+              This group has no service access on this project.
+            </p>
+          )}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {FEATURES.map((f, i) => (
+            {visibleFeatures.map((f, i) => (
               <ServiceRow
                 key={f.id}
                 feature={f}

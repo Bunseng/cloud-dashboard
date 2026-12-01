@@ -30,6 +30,7 @@ import {
 
 import { ClickableSurface } from "../components/atoms";
 import { FEATURES } from "../data/nav";
+import { useAccess } from "../context/AccessContext";
 import { BILLING_RECORDS, PLACEHOLDER_SUBSCRIPTION_COUNT } from "../data/billing";
 import { useFirstUser } from "../firstusersrc/FirstUserContext";
 
@@ -444,25 +445,31 @@ export function HomePage({
   onOpenPlanning: () => void;
 }) {
   const { isFirstUser } = useFirstUser();
+  /* Same filter as the sidebar: a card that opens a service this
+     group can't reach would only bounce you back here. */
+  const { allowsPage } = useAccess();
+  const serviceCards = CLOUD_SERVICE_CARDS.filter((c) => allowsPage(c.id));
 
   return (
     <div>
       <HomeHero onOpenPlanning={onOpenPlanning} isFirstUser={isFirstUser} />
 
       <PromotionsSection startIndex={0} />
-      <HomeSection
-        title="Cloud Service"
-        description="Storage, compute, and managed databases for your infrastructure."
-        cards={CLOUD_SERVICE_CARDS}
-        startIndex={PROMOTIONS.length}
-        onOpenService={onOpenService}
-        isFirstUser={isFirstUser}
-      />
+      {serviceCards.length > 0 && (
+        <HomeSection
+          title="Cloud Service"
+          description="Storage, compute, and managed databases for your infrastructure."
+          cards={serviceCards}
+          startIndex={PROMOTIONS.length}
+          onOpenService={onOpenService}
+          isFirstUser={isFirstUser}
+        />
+      )}
       <HomeSection
         title="Media & Content"
         description="Streaming, delivery, and content tools."
         cards={MEDIA_CONTENT_CARDS}
-        startIndex={PROMOTIONS.length + CLOUD_SERVICE_CARDS.length}
+        startIndex={PROMOTIONS.length + serviceCards.length}
         onOpenService={onOpenService}
         isFirstUser={isFirstUser}
       />

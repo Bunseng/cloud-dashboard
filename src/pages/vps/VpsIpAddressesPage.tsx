@@ -886,7 +886,7 @@ export function VpsIpAddressesPage({
       <Tabs value={tab} onValueChange={setTab} className="mt-5">
         <TabsList className={PILL_TABS_LIST_CLASS}>
           <TabsTrigger value="public" className={PILL_TAB_TRIGGER_CLASS}>
-            Public IP
+            Public Network
           </TabsTrigger>
           <TabsTrigger value="private" className={PILL_TAB_TRIGGER_CLASS}>
             Private Network
