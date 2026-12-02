@@ -73,7 +73,7 @@ function InvitesTab({
                 {group?.name ?? "Unknown group"}
               </p>
               <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                Invited to join as {invite.role}
+                Invited to join this group
               </p>
             </div>
             <div className="flex items-center gap-2">

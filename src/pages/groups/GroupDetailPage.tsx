@@ -12,13 +12,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Sheet,
   SheetClose,
   SheetContent,
@@ -45,7 +38,6 @@ import {
   findUserByCloudId,
   CLOUD_ID_RE,
   GROUP_INVITES,
-  GROUP_ROLES,
   GROUPS,
   inviteToGroup,
   removeGroupMember,
@@ -94,16 +86,12 @@ function InviteUserDrawer({
   onOpenChange: (open: boolean) => void;
   existingEmails: string[];
   pendingEmails: string[];
-  onInvite: (email: string, role: GroupRole) => void;
+  onInvite: (email: string) => void;
 }) {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<GroupRole>("Member");
 
   useEffect(() => {
-    if (open) {
-      setEmail("");
-      setRole("Member");
-    }
+    if (open) setEmail("");
   }, [open]);
 
   const trimmed = email.trim();
@@ -130,7 +118,7 @@ function InviteUserDrawer({
 
   function submit() {
     if (!valid) return;
-    onInvite(inviteEmail, role);
+    onInvite(inviteEmail);
     onOpenChange(false);
   }
 
@@ -140,8 +128,9 @@ function InviteUserDrawer({
         <SheetHeader>
           <SheetTitle>Invite User</SheetTitle>
           <SheetDescription>
-            Invite by email address or Cloud ID — they join this group once they
-            accept it from their own Group Members page.
+            Invite by email address or Cloud ID — they join this group as a
+            member once they accept it from their own Group Members page, with
+            whatever access the group&apos;s policies grant.
           </SheetDescription>
         </SheetHeader>
 
@@ -203,26 +192,6 @@ function InviteUserDrawer({
                   one, and join the group as soon as they do.
                 </p>
               ))}
-          </div>
-
-          <div>
-            <Label className="text-zinc-900 dark:text-zinc-100">Role</Label>
-            <Select value={role} onValueChange={(v) => setRole(v as GroupRole)}>
-              <SelectTrigger className="mt-2">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {GROUP_ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {r}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="mt-1.5 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Owner and Admin can manage this group's members and permissions;
-              Member only inherits its resource access.
-            </p>
           </div>
         </div>
 
@@ -353,7 +322,7 @@ function MemberTab({ group, onChange }: { group: Group; onChange: () => void }) 
                       {user?.name ?? invite.email}
                     </p>
                     <p className="truncate text-[13px] text-zinc-500 dark:text-zinc-400">
-                      {user ? `${invite.email} · ` : ""}Invited as {invite.role} ·{" "}
+                      {user ? `${invite.email} · ` : ""}
                       {user ? "Awaiting response" : "Waiting for them to sign up"}
                     </p>
                   </div>
@@ -379,8 +348,8 @@ function MemberTab({ group, onChange }: { group: Group; onChange: () => void }) 
         onOpenChange={setInviteOpen}
         existingEmails={group.members.map((m) => m.email)}
         pendingEmails={pendingInvites.map((i) => i.email)}
-        onInvite={(email, role) => {
-          inviteToGroup(group.id, email, role);
+        onInvite={(email) => {
+          inviteToGroup(group.id, email);
           onChange();
         }}
       />

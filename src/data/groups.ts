@@ -296,7 +296,11 @@ export const GROUP_INVITES: GroupInvite[] = [
   },
 ];
 
-export function inviteToGroup(groupId: string, email: string, role: GroupRole) {
+/* Invites don't carry a role: you're inviting a person into a group,
+   and what the group may do is the group's own policies. Everyone
+   joins as a Member; promoting one is a separate decision, made from
+   the member list once they're actually in. */
+export function inviteToGroup(groupId: string, email: string, role: GroupRole = "Member") {
   const trimmed = email.trim();
   const invite: GroupInvite = {
     id: makeInviteId(),

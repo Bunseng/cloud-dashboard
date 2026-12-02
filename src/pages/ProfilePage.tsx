@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { useFirstUser } from "../firstusersrc/FirstUserContext";
 import { VerifyContactDialog, type VerifyField } from "../firstusersrc/VerifyContactDialog";
 import { UserApiTokensSection } from "./ApiTokensSection";
+import { ProfileAccessTab } from "./ProfileAccessTab";
 
 /* ------------------------------------------------------------------ *
  * Profile — restyled after media-cloudplus's own Profile page: one
@@ -45,6 +46,7 @@ import { UserApiTokensSection } from "./ApiTokensSection";
 
 const TABS = [
   { key: "profile", label: "Profile" },
+  { key: "access", label: "Access" },
   { key: "security", label: "Security Overview" },
   { key: "tokens", label: "API Tokens" },
 ] as const;
@@ -218,6 +220,8 @@ export function ProfilePage() {
               saved={saved}
               onSave={handleSave}
             />
+          ) : tab === "access" ? (
+            <ProfileAccessTab />
           ) : tab === "security" ? (
             <SecurityOverviewTab
               allVerified={allVerified}

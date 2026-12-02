@@ -82,7 +82,6 @@ import { VpsMonitoringPage } from "../pages/vps/VpsMonitoringPage";
 import { VpsSnapshotsPage } from "../pages/vps/VpsSnapshotsPage";
 import { VpsSshKeysPage } from "../pages/vps/VpsSshKeysPage";
 import { assignVpsIpAddress, VpsIpAddressesPage } from "../pages/vps/VpsIpAddressesPage";
-import { SubscribeFlowSamplesPage } from "../pages/vps/SubscribeFlowSamples";
 import { useVpsSnapshot } from "../pages/vps/VpsSnapshotContext";
 import {
   addVpsSubscription,
@@ -944,7 +943,6 @@ export default function DashboardPage() {
         <Route path="/vps/ip-addresses" element={<VpsIpAddressesRoute />} />
         {/* Layout comparison for the VPS subscribe flow — not linked
             from the nav; it's a design sample, not a product page. */}
-        <Route path="/vps/flow-samples" element={<SubscribeFlowSamplesPage />} />
         <Route path="/vps/:instanceName" element={<VpsInstanceRoute />} />
         <Route path="/vps/:instanceName/monitoring" element={<VpsMonitoringRoute />} />
         <Route path="/groups" element={<GroupsRoute />} />
