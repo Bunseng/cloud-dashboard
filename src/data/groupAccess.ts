@@ -65,7 +65,7 @@ for (const group of PERMISSION_ROLE_GROUPS) {
 
 export function groupAccessFor(group: Group, projectId: string | null = null): GroupAccess {
   const features = new Set<FeatureId>();
-  // Your own membership is never hidden: Group Members is where you'd
+  // Your own membership is never hidden: Organization is where you'd
   // go to see which groups you're in and what they grant, so taking it
   // away would hide the explanation for everything else being gone.
   const manage = new Set<ManageId>(["groups"]);

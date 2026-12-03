@@ -115,11 +115,13 @@ export function Layout({
     breadcrumb = ["Home", "Billing Subscription"];
   } else if (page === "api-tokens") {
     breadcrumb = ["Home", "API Tokens"];
+  } else if (page === "groups" && segs[1] === "new") {
+    breadcrumb = ["Home", "Organization", "Create"];
   } else if (page === "groups" && segs[1]) {
     const group = GROUPS.find((g) => g.id === segs[1]);
-    breadcrumb = ["Home", "Group Members", group?.name ?? segs[1]];
+    breadcrumb = ["Home", "Organization", group?.name ?? segs[1]];
   } else if (page === "groups") {
-    breadcrumb = ["Home", "Group Members"];
+    breadcrumb = ["Home", "Organization"];
   } else {
     breadcrumb = [page === "home" ? "Home" : "Dashboard"];
   }

@@ -68,7 +68,7 @@ export const MANAGE_NAV: NavItem[] = [
   { id: "payment", label: "Payment", icon: CreditCard },
   { id: "billing", label: "Billing Subscription", icon: Receipt },
   { id: "api-tokens", label: "API Tokens", icon: Key },
-  { id: "groups", label: "Group Members", icon: Users },
+  { id: "groups", label: "Organization", icon: Users },
 ];
 
 /* One account balance, read by both the Topbar pills and the Billing

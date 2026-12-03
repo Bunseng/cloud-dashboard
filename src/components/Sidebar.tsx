@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Lock, Search, Users } from "lucide-react";
+import { Search } from "lucide-react";
 
 import { Check } from "@/components/animate-ui/icons/check";
 import { ChevronDown } from "@/components/animate-ui/icons/chevron-down";
@@ -100,9 +100,9 @@ export function Sidebar({
     renameProjectById,
   } = useProject();
   /* Whose eyes the app is being seen through — picked in the account
-     menu up in the Topbar. Owner by default, at which point nothing
+     menu up in the Topbar. Yourself by default, at which point nothing
      below is filtered at all. */
-  const { viewAsGroup, allowsFeature, allowsManage } = useAccess();
+  const { viewAsGroup, allowedProjectIds, allowsFeature, allowsManage } = useAccess();
   const visibleFeatures = FEATURES.filter((f) => allowsFeature(f.id));
   const visibleManage = MANAGE_NAV.filter((m) => allowsManage(m.id as ManageId));
 
@@ -111,7 +111,18 @@ export function Sidebar({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<Project | null>(null);
-  const filteredProjects = projects.filter((p) =>
+  /* An organization only hands you the projects its policies name, so
+     the switcher can't offer the rest of the account while you're
+     acting as one — and when it names none, there's no project to be
+     standing in at all. Showing the one you happened to be on before
+     would put its name over resources this organization has no claim
+     on. */
+  const reachableProjects = allowedProjectIds
+    ? projects.filter((p) => allowedProjectIds.includes(p.id))
+    : projects;
+  const shownProject = allowedProjectIds && reachableProjects.length === 0 ? null : activeProject;
+  const noProjectGranted = Boolean(allowedProjectIds) && reachableProjects.length === 0;
+  const filteredProjects = reachableProjects.filter((p) =>
     p.name.toLowerCase().includes(projectSearch.trim().toLowerCase())
   );
 
@@ -187,45 +198,21 @@ export function Sidebar({
       </div>
 
       <nav className="scrollbar-none flex flex-1 flex-col overflow-y-auto px-3 pb-4">
-        {/* Project label — a plain static header, same as Feature/Manage.
-            It names whichever identity is on the chip below: viewing as
-            a group, the group is the headline and the project drops to
-            a second line under it. */}
+        {/* Project label — a plain static header, same as Feature/Manage. */}
         <div
           className={
             "flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
             (collapsed ? "justify-center px-0" : "px-2")
           }
         >
-          <span>{collapsed ? "···" : viewAsGroup ? "Group" : "Project"}</span>
+          <span>{collapsed ? "···" : "Project"}</span>
         </div>
 
-        {/* Acting as a group, there's no project to pick: the group's
-            access is whatever its policies grant, wherever they were
-            written. So the chip is a label — the group's name, and
-            nothing else. Your own projects come back the moment you
-            switch back to yourself on Profile → Access. */}
-        {viewAsGroup ? (
-          <div
-            title={viewAsGroup.name}
-            className={
-              "mb-2 flex h-8 w-full items-center gap-2 rounded-lg text-sm text-zinc-800 dark:text-zinc-200 " +
-              (collapsed ? "justify-center p-0" : "px-2")
-            }
-          >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-500 text-white">
-              <Users className="h-3 w-3" />
-            </span>
-            {!collapsed && (
-              <span className="min-w-0 flex-1 truncate text-left font-medium">
-                {viewAsGroup.name}
-              </span>
-            )}
-            {!collapsed && <Lock className="h-3 w-3 shrink-0 text-zinc-400" />}
-          </div>
-        ) : (
-        /* Project switcher — a context marker only; the Feature list
-            below is filtered by the group, never by the project. */
+        {/* Project switcher. Acting as an organization it still
+            switches — but only between the projects that organization
+            was granted, because the Feature list below is filtered per
+            project and the ones it holds nothing on aren't yours to
+            stand in. */}
         <DropdownMenu
           open={projectMenuOpen}
           onOpenChange={(open) => {
@@ -236,7 +223,7 @@ export function Sidebar({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              title={collapsed ? (activeProject?.name ?? "Select Project") : undefined}
+              title={collapsed ? (shownProject?.name ?? "No project") : undefined}
               className={
                 menuButtonBase +
                 " mb-2 " +
@@ -244,14 +231,19 @@ export function Sidebar({
                 menuButtonInactive
               }
             >
-              {activeProject ? (
-                <ProjectAvatar name={activeProject.name} index={projects.indexOf(activeProject)} />
+              {shownProject ? (
+                <ProjectAvatar name={shownProject.name} index={projects.indexOf(shownProject)} />
               ) : (
                 <span className="h-5 w-5 shrink-0 rounded bg-zinc-200 dark:bg-zinc-700" />
               )}
               {!collapsed && (
-                <span className="flex-1 truncate text-left font-medium">
-                  {activeProject?.name ?? "Select Project"}
+                <span
+                  className={
+                    "flex-1 truncate text-left font-medium " +
+                    (shownProject ? "" : "text-zinc-400 dark:text-zinc-500")
+                  }
+                >
+                  {shownProject?.name ?? (noProjectGranted ? "No project" : "Select Project")}
                 </span>
               )}
               {!collapsed && (
@@ -303,6 +295,7 @@ export function Sidebar({
                       {project.name}
                     </span>
                     {isActive && <Check className="h-4 w-4 shrink-0 text-[#1C75BC] dark:text-[#6FA8D8]" />}
+                    {!viewAsGroup && (
                     <button
                       type="button"
                       data-project-settings-trigger
@@ -318,15 +311,26 @@ export function Sidebar({
                     >
                       <Ellipsis className="h-3.5 w-3.5" animateOnHover animateOnTap />
                     </button>
+                    )}
                   </DropdownMenuItem>
                 );
               })}
               {filteredProjects.length === 0 && (
-                <p className="px-2 py-3 text-center text-sm text-zinc-400">No projects found.</p>
+                <p className="px-2 py-3 text-center text-[13px] leading-snug text-zinc-400">
+                  {noProjectGranted
+                    ? `${viewAsGroup?.name ?? "This organization"} hasn't been granted any project yet.`
+                    : "No projects found."}
+                </p>
               )}
             </div>
 
+            {/* Creating one would land it outside every policy the
+                organization holds — a project you'd immediately not be
+                able to see. Yours to make as yourself, not as them. */}
+            {!viewAsGroup && (
             <DropdownMenuSeparator className="my-0" />
+            )}
+            {!viewAsGroup && (
             <div className="p-1.5">
               <DropdownMenuItem
                 onSelect={() => setCreateProjectOpen(true)}
@@ -336,9 +340,9 @@ export function Sidebar({
                 Create Project
               </DropdownMenuItem>
             </div>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-        )}
 
         {/* Primary */}
         <ul className="space-y-0.5">
@@ -367,8 +371,8 @@ export function Sidebar({
         </ul>
 
         {/* Feature group label — a plain static header, not an action.
-            Hidden outright when a group reaches no service here, rather
-            than labelling an empty list. */}
+            Hidden outright when an organization reaches no service
+            here, rather than labelling an empty list. */}
         {visibleFeatures.length > 0 && (
           <div
             className={

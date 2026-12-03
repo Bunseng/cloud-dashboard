@@ -446,7 +446,7 @@ export function HomePage({
 }) {
   const { isFirstUser } = useFirstUser();
   /* Same filter as the sidebar: a card that opens a service this
-     group can't reach would only bounce you back here. */
+     organization can't reach would only bounce you back here. */
   const { allowsPage } = useAccess();
   const serviceCards = CLOUD_SERVICE_CARDS.filter((c) => allowsPage(c.id));
 

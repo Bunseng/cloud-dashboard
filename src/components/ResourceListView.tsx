@@ -88,6 +88,7 @@ export function ResourceListView({
   onCreate,
   onEdit,
   onDelete,
+  canDelete,
   extraActions,
   bulkActions,
   deleteLabel,
@@ -107,6 +108,11 @@ export function ResourceListView({
   // their own detail page (e.g. a stack's name) pass this in.
   onEdit?: (row: ResourceRow) => void;
   onDelete?: (row: ResourceRow) => void;
+  /* Per-row veto on deleting. Some lists hold rows that are only
+     yours to look at — an organization someone else owns and invited
+     you into — and offering a Delete that would be refused is worse
+     than not offering one. */
+  canDelete?: (row: ResourceRow) => boolean;
   // Optional — extra per-row actions (e.g. a stack's Pull & Re-deploy /
   // Pull & Restart / Stop) rendered between Edit and Delete, so a
   // resource-specific action set doesn't need its own dropdown.
@@ -149,13 +155,20 @@ export function ResourceListView({
       ? { key: "edit", label: "Edit", icon: Pencil, onSelect: () => onEdit(row) }
       : null;
     const extras = extraActions ? extraActions(row) : [];
-    const deleteAction: ResourceRowAction = {
-      key: "delete",
-      label: deleteLabel ?? "Delete",
-      icon: Trash2,
-      onSelect: () => setDeleteTarget(row),
-    };
-    const otherActions = [...(editAction ? [editAction] : []), ...extras, deleteAction];
+    const deleteAction: ResourceRowAction | null =
+      !canDelete || canDelete(row)
+        ? {
+            key: "delete",
+            label: deleteLabel ?? "Delete",
+            icon: Trash2,
+            onSelect: () => setDeleteTarget(row),
+          }
+        : null;
+    const otherActions = [
+      ...(editAction ? [editAction] : []),
+      ...extras,
+      ...(deleteAction ? [deleteAction] : []),
+    ];
 
     const totalActions = 1 + otherActions.length;
 

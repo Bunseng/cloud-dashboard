@@ -279,10 +279,10 @@ ${expiry.preset !== "none" ? `  expires_on = "${expiry.preset === "custom" ? exp
             />
           </Card>
 
-          {/* The same policy editor a group uses. A token grants access
-              the way a group does — in this scope, on these resources,
-              these roles — so saying it a second, different way would
-              only invite the two to drift apart. */}
+          {/* The same policy editor an organization uses. A token
+              grants access the same way — in this scope, on these
+              resources, these roles — so saying it a second, different
+              way would only invite the two to drift apart. */}
           <Card>
             <div className="flex items-center justify-between gap-2">
               <CardTitle>Permission Policy</CardTitle>

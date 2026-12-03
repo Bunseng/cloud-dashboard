@@ -124,6 +124,11 @@ export function makePolicyId() {
 export interface Group {
   id: string;
   name: string;
+  /* How it's drawn wherever it appears — a kbach icon and a background
+     colour. Both optional: an organization nobody has styled falls
+     back to its initial, which is still better than nothing. */
+  iconId?: string;
+  colorId?: string;
   members: GroupMember[];
   // The group's access, as a list of policies. The per-resource levels
   // below predate this and are kept only so older screens still read.
@@ -147,6 +152,8 @@ export const GROUPS: Group[] = [
   {
     id: "grp-devops",
     name: "DevOps Team",
+    iconId: "kbach-16",
+    colorId: "blue",
     members: [
       { ...CLOUD_USERS[0], role: "Owner" },
       { ...CLOUD_USERS[2], role: "Member" },
@@ -172,9 +179,42 @@ export const GROUPS: Group[] = [
       "proj-worker": { ...DEFAULT_PERMISSIONS, database: "Read & Write", vps: "Admin" },
     },
   },
+  /* A group that reaches two services and no more — the shape most
+     real groups have, and the one that makes the nav filter visible:
+     Storage and Database appear, Run App and VPS don't. */
+  {
+    id: "grp-data",
+    name: "Data Platform",
+    iconId: "kbach-11",
+    colorId: "emerald",
+    members: [
+      { ...CLOUD_USERS[3], role: "Owner" },
+      { ...CLOUD_USERS[1], role: "Member" },
+    ],
+    policies: [
+      {
+        id: "pol-seed-3",
+        projectId: "proj-web",
+        scope: "storage",
+        roleIds: ["storage-admin", "object-write", "access-key-admin"],
+      },
+      {
+        id: "pol-seed-4",
+        projectId: "proj-web",
+        scope: "database",
+        roleIds: ["db-read", "db-backup-admin", "db-connection"],
+      },
+    ],
+    permissions: { ...DEFAULT_PERMISSIONS },
+    projectPermissions: {
+      "proj-web": { ...DEFAULT_PERMISSIONS, storage: "Admin", database: "Read & Write" },
+    },
+  },
   {
     id: "grp-finance",
     name: "Finance",
+    iconId: "kbach-36",
+    colorId: "violet",
     members: [{ ...CLOUD_USERS[1], role: "Admin" }],
     policies: [],
     permissions: { ...DEFAULT_PERMISSIONS, billing: "Read Only" },
@@ -213,6 +253,14 @@ export function deleteGroup(id: string) {
 export function renameGroup(id: string, name: string) {
   const group = GROUPS.find((g) => g.id === id);
   if (group) group.name = name;
+  notifyGroups();
+}
+
+export function setGroupAppearance(id: string, iconId?: string, colorId?: string) {
+  const group = GROUPS.find((g) => g.id === id);
+  if (!group) return;
+  group.iconId = iconId;
+  group.colorId = colorId;
   notifyGroups();
 }
 

@@ -42,15 +42,18 @@ import {
   inviteToGroup,
   removeGroupMember,
   renameGroup,
+  setGroupAppearance,
   type Group,
   type GroupRole,
 } from "../../data/groups";
+import { AppearancePicker } from "../../components/AppearancePicker";
+import { AvatarArt } from "../../components/AvatarArt";
 import { PermissionPoliciesTab } from "./GroupPermissionPolicies";
 
 /* ------------------------------------------------------------------ *
- * Group detail — Group members / Permission policies / Settings, the
- * same three concerns any IAM-style "group" needs: who's in it, what
- * it can touch, and its own identity/lifecycle. Reuses the app's
+ * Organization detail — Members / Permission policies / Settings, the
+ * same three concerns any IAM-style group needs: who's in it, what it
+ * can touch, and its own identity/lifecycle. Reuses the app's
  * existing Sheet-drawer (Invite User), pill Tabs, and ConfirmDialog
  * patterns rather than inventing new ones for this one page.
  * ------------------------------------------------------------------ */
@@ -128,9 +131,9 @@ function InviteUserDrawer({
         <SheetHeader>
           <SheetTitle>Invite User</SheetTitle>
           <SheetDescription>
-            Invite by email address or Cloud ID — they join this group as a
-            member once they accept it from their own Group Members page, with
-            whatever access the group&apos;s policies grant.
+            Invite by email address or Cloud ID — they join this organization as
+            a member once they accept it from their own Organization page, with
+            whatever access its policies grant.
           </SheetDescription>
         </SheetHeader>
 
@@ -161,7 +164,7 @@ function InviteUserDrawer({
                 </p>
               ) : alreadyMember ? (
                 <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                  {matchedUser?.name ?? trimmed} is already a member of this group.
+                  {matchedUser?.name ?? trimmed} is already a member of this organization.
                 </p>
               ) : alreadyInvited ? (
                 <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
@@ -295,7 +298,7 @@ function MemberTab({ group, onChange }: { group: Group; onChange: () => void }) 
                       No members yet
                     </p>
                     <p className="mt-1 max-w-sm text-[13px] leading-snug text-zinc-500 dark:text-zinc-400">
-                      Invite a teammate by their Cloud ID to add them to this group.
+                      Invite a teammate by their Cloud ID to add them to this organization.
                     </p>
                   </div>
                 </TableCell>
@@ -358,7 +361,7 @@ function MemberTab({ group, onChange }: { group: Group; onChange: () => void }) 
         open={Boolean(removeTarget)}
         onOpenChange={(o) => !o && setRemoveTarget(null)}
         title={`Remove ${removeTarget?.name}?`}
-        description="They immediately lose whatever access this group granted them."
+        description="They immediately lose whatever access this organization granted them."
         confirmLabel="Remove Member"
         variant="destructive"
         onConfirm={() => {
@@ -390,9 +393,9 @@ function SettingTab({
   return (
     <div className="mt-5 space-y-5">
       <Card>
-        <CardTitle>Group Name</CardTitle>
+        <CardTitle>Organization Name</CardTitle>
         <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-          Shown everywhere this group is referenced.
+          Shown everywhere this organization is referenced.
         </p>
         <div className="mt-4 flex max-w-md items-center gap-3">
           <Input value={name} onChange={(e) => setName(e.target.value)} className="flex-1" />
@@ -411,13 +414,35 @@ function SettingTab({
         </div>
       </Card>
 
+      {/* Saved as you click rather than behind a Save button: there's
+          nothing to get half-right, and seeing it applied is the whole
+          point of choosing it. */}
+      <Card>
+        <CardTitle>Icon</CardTitle>
+        <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
+          How this organization is drawn in the switcher, the lists, and anywhere its members
+          see it.
+        </p>
+        <div className="mt-4">
+          <AppearancePicker
+            name={group.name}
+            iconId={group.iconId}
+            colorId={group.colorId}
+            onChange={(next) => {
+              setGroupAppearance(group.id, next.iconId, next.colorId);
+              onChange();
+            }}
+          />
+        </div>
+      </Card>
+
       <Card className="border-red-200 dark:border-red-900/40">
         <div className="flex items-center justify-between gap-3">
           <div>
             <CardTitle className="text-red-600 dark:text-red-400">Danger Zone</CardTitle>
             <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Deleting this group removes every member's access granted through
-              it. This can't be undone.
+              Deleting this organization removes every member&apos;s access granted
+              through it. This can&apos;t be undone.
             </p>
           </div>
           <Button
@@ -425,7 +450,7 @@ function SettingTab({
             onClick={() => setDeleteOpen(true)}
             className="h-9 shrink-0 text-sm"
           >
-            Delete Group
+            Delete Organization
           </Button>
         </div>
       </Card>
@@ -434,8 +459,8 @@ function SettingTab({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={`Delete ${group.name}?`}
-        description="This permanently deletes the group and its permissions. This can't be undone."
-        confirmLabel="Delete Group"
+        description="This permanently deletes the organization and its permissions. This can't be undone."
+        confirmLabel="Delete Organization"
         variant="destructive"
         onConfirm={onDeleted}
       />
@@ -462,7 +487,7 @@ export function GroupDetailPage({ groupId, onBack }: { groupId: string; onBack: 
           className="flex items-center gap-1.5 text-sm font-medium text-[#1C75BC] hover:underline dark:text-[#6FA8D8]"
         >
           <ChevronLeft className="h-4 w-4" animateOnHover animateOnTap />
-          Back to Group Members
+          Back to Organization
         </button>
         <p className="mt-5 text-sm text-zinc-500 dark:text-zinc-400">
           This group no longer exists.
@@ -483,11 +508,17 @@ export function GroupDetailPage({ groupId, onBack }: { groupId: string; onBack: 
         className="flex items-center gap-1.5 text-sm font-medium text-[#1C75BC] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 dark:text-[#6FA8D8]"
       >
         <ChevronLeft className="h-4 w-4" animateOnHover animateOnTap />
-        Back to Group Members
+        Back to Organization
       </button>
 
-      <div className="mt-5 flex items-center gap-3">
-        <h1 className="text-[30px] font-bold leading-none tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
+      <div className="mt-5 flex items-center gap-3.5">
+        <AvatarArt
+          iconId={group.iconId}
+          colorId={group.colorId}
+          fallback={group.name.charAt(0).toUpperCase()}
+          className="h-11 w-11 rounded-xl text-lg"
+        />
+        <h1 className="min-w-0 truncate text-[30px] font-bold leading-none tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
           {group.name}
         </h1>
       </div>
@@ -495,7 +526,7 @@ export function GroupDetailPage({ groupId, onBack }: { groupId: string; onBack: 
       <Tabs value={tab} onValueChange={setTab} className="mt-5">
         <TabsList className={PILL_TABS_LIST_CLASS}>
           <TabsTrigger value="member" className={PILL_TAB_TRIGGER_CLASS}>
-            Group members
+            Members
           </TabsTrigger>
           <TabsTrigger value="permission" className={PILL_TAB_TRIGGER_CLASS}>
             Permission policies

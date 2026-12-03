@@ -99,6 +99,7 @@ import {
 const BASE_VPS_SUBSCRIPTION_COUNT = VPS_SEEDED_INSTANCE_COUNT;
 
 import { GroupsListPage } from "../pages/groups/GroupsListPage";
+import { CreateOrganizationPage } from "../pages/groups/CreateOrganizationPage";
 import { GroupDetailPage } from "../pages/groups/GroupDetailPage";
 
 import { MediaLayout } from "../media/MediaLayout";
@@ -793,7 +794,24 @@ function VpsRoute() {
 
 function GroupsRoute() {
   const navigate = useNavigate();
-  return <GroupsListPage onViewGroup={(id) => navigate(`/groups/${id}`)} />;
+  return (
+    <GroupsListPage
+      onViewGroup={(id) => navigate(`/groups/${id}`)}
+      onCreateOrganization={() => navigate("/groups/new")}
+    />
+  );
+}
+
+function CreateOrganizationRoute() {
+  const navigate = useNavigate();
+  return (
+    <CreateOrganizationPage
+      onCancel={() => navigate("/groups")}
+      // Straight into the thing you just made — its members tab is
+      // where the next decision lives.
+      onCreated={(id) => navigate(`/groups/${id}`)}
+    />
+  );
 }
 
 function GroupDetailRoute() {
@@ -965,6 +983,7 @@ export default function DashboardPage() {
         <Route path="/vps/:instanceName" element={<VpsInstanceRoute />} />
         <Route path="/vps/:instanceName/monitoring" element={<VpsMonitoringRoute />} />
         <Route path="/groups" element={<GroupsRoute />} />
+        <Route path="/groups/new" element={<CreateOrganizationRoute />} />
         <Route path="/groups/:groupId" element={<GroupDetailRoute />} />
       </Route>
 

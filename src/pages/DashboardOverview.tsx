@@ -268,7 +268,7 @@ export function DashboardOverview({
   const { isFirstUser } = useFirstUser();
   const summary = useAccountSummary();
   // "Your services" lists the same four rows the sidebar does, so it
-  // answers to the same group access.
+  // answers to the same organization access.
   const { allowsFeature } = useAccess();
   const visibleFeatures = FEATURES.filter((f) => allowsFeature(f.id));
   /* An alert whose Review button opens a hidden service would be a
@@ -340,7 +340,7 @@ export function DashboardOverview({
           <h2 className="text-[15px] font-bold text-[#1b1b1d] dark:text-zinc-50">Your services</h2>
           {visibleFeatures.length === 0 && (
             <p className="mt-3 rounded-xl border border-dashed border-zinc-200 px-4 py-6 text-center text-[13px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-              This group has no service access on this project.
+              This organization has no service access on this project.
             </p>
           )}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">

@@ -120,7 +120,7 @@ export function PermissionPoliciesTab({
         open={deleteTarget != null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Delete this policy?"
-        description="Every member of this group immediately loses the access it granted."
+        description="Every member of this organization immediately loses the access it granted."
         confirmLabel="Delete policy"
         variant="destructive"
         onConfirm={() => {

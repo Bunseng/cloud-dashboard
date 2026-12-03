@@ -7,35 +7,47 @@ import { Button } from "@/components/ui/button";
 import {
   acceptInvite,
   countGroupPolicies,
-  createGroup,
   CURRENT_CLOUD_ID,
   declineInvite,
   deleteGroup,
   GROUP_INVITES,
   GROUPS,
+  groupsForUser,
   type Group,
   type GroupInvite,
 } from "../../data/groups";
-import { CreateGroupDialog } from "./GroupDialogs";
 
 /* ------------------------------------------------------------------ *
- * Groups list — Sidebar "Manage" → Groups. One row per Group, showing
- * how many members it has and how many resources it's been granted
- * access to, so you can tell a stale/unused Group apart from a real
- * one without opening it. "View Detail" drops into its Member /
- * Permission / Setting tabs; "Create Group" only asks for a name.
+ * Organization list — Sidebar "Manage" → Organization. One row each,
+ * showing how many members it has and how much it's been granted
+ * access to, so you can tell a stale one apart from a real one
+ * without opening it. "View Detail" drops into its Members /
+ * Permission / Settings tabs; "Create Organization" asks for a name.
  * ------------------------------------------------------------------ */
 
 const GROUP_COLUMNS = [
   {
     key: "name",
-    header: "Group Name",
+    header: "Organization Name",
     className: "w-[260px] font-medium text-zinc-900 dark:text-zinc-100",
   },
   {
     key: "members",
     header: "Members",
     render: (row: Group) => `${row.members.length} member${row.members.length === 1 ? "" : "s"}`,
+  },
+  {
+    key: "role",
+    header: "Your role",
+    /* An organization you were invited into isn't one you run. Saying
+       which it is here means the missing Delete on the row reads as a
+       rule rather than a bug. */
+    render: (row: Group) => {
+      // Every row here is one you've joined, so there's always a role.
+      const me = row.members.find((m) => m.cloudId === CURRENT_CLOUD_ID);
+      if (!me) return "—";
+      return me.role === "Member" ? "Member · read only" : me.role;
+    },
   },
   {
     key: "permissions",
@@ -57,7 +69,7 @@ function InvitesTab({
   if (invites.length === 0) {
     return (
       <p className="mt-6 text-sm text-zinc-500 dark:text-zinc-400">
-        No pending invites. When another group invites you, it shows up here.
+        No pending invites. When an organization invites you, it shows up here.
       </p>
     );
   }
@@ -70,10 +82,10 @@ function InvitesTab({
           <div key={invite.id} className="flex items-center justify-between gap-3 px-4 py-3">
             <div>
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                {group?.name ?? "Unknown group"}
+                {group?.name ?? "Unknown organization"}
               </p>
               <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-                Invited to join this group
+                Invited to join this organization
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -105,37 +117,47 @@ function InvitesTab({
   );
 }
 
-export function GroupsListPage({ onViewGroup }: { onViewGroup: (id: string) => void }) {
-  // Re-seeds from the shared GROUPS/GROUP_INVITES arrays on every mount —
-  // Layout remounts this route on navigation, which is exactly when
-  // edits made elsewhere (rename/delete/members, a new invite sent to
-  // you) need to show up back here.
-  const [groups, setGroups] = useState<Group[]>(() => [...GROUPS]);
+export function GroupsListPage({
+  onViewGroup,
+  onCreateOrganization,
+}: {
+  onViewGroup: (id: string) => void;
+  onCreateOrganization: () => void;
+}) {
+  /* Re-seeds from the shared GROUPS/GROUP_INVITES arrays on every mount —
+     Layout remounts this route on navigation, which is exactly when
+     edits made elsewhere (rename/delete/members, a new invite sent to
+     you) need to show up back here.
+
+     Only the ones you've actually joined. An invite you haven't
+     accepted belongs on the Invites tab, not in a list of things you
+     can open, rename and delete — listing it there would show you an
+     organization you're not in yet. */
+  const [groups, setGroups] = useState<Group[]>(() => groupsForUser());
   const [invites, setInvites] = useState<GroupInvite[]>(() =>
     GROUP_INVITES.filter((i) => i.cloudId === CURRENT_CLOUD_ID)
   );
-  const [createOpen, setCreateOpen] = useState(false);
   const [tab, setTab] = useState("groups");
 
   function refreshInvites() {
     setInvites(GROUP_INVITES.filter((i) => i.cloudId === CURRENT_CLOUD_ID));
-    setGroups([...GROUPS]);
+    setGroups(groupsForUser());
   }
 
   return (
     <div>
       <h1 className="text-[30px] font-bold leading-none tracking-[-0.02em] text-zinc-900 dark:text-zinc-50">
-        Group Members
+        Organization
       </h1>
       <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-        Bundle teammates into a Group and grant the bundle one shared set of
-        resource permissions, instead of inviting each person separately.
+        Bundle teammates into an Organization and grant the bundle one shared set
+        of resource permissions, instead of inviting each person separately.
       </p>
 
       <Tabs value={tab} onValueChange={setTab} className="mt-5">
         <TabsList className={PILL_TABS_LIST_CLASS}>
           <TabsTrigger value="groups" className={PILL_TAB_TRIGGER_CLASS}>
-            My Groups
+            My Organizations
           </TabsTrigger>
           <TabsTrigger value="invites" className={PILL_TAB_TRIGGER_CLASS}>
             Invites
@@ -151,14 +173,23 @@ export function GroupsListPage({ onViewGroup }: { onViewGroup: (id: string) => v
           <ResourceListView
             columns={GROUP_COLUMNS}
             rows={groups as unknown as { id: string; name: string; [key: string]: any }[]}
-            createLabel="Create Group"
-            emptyTitle="No groups yet"
-            emptyDescription="Create a group to invite teammates and grant them shared access."
+            createLabel="Create Organization"
+            emptyTitle="No organizations yet"
+            emptyDescription="Create an organization to invite teammates and grant them shared access."
             onViewDetail={(name) => {
               const group = groups.find((g) => g.name === name);
               if (group) onViewGroup(group.id);
             }}
-            onCreate={() => setCreateOpen(true)}
+            onCreate={onCreateOrganization}
+            /* Only its Owners and Admins can delete one. A Member is
+               a guest in somebody else's organization, however much
+               access its policies happen to grant them — so the row
+               has no Delete rather than one that would be refused. */
+            canDelete={(row) => {
+              const group = groups.find((g) => g.id === row.id);
+              const me = group?.members.find((m) => m.cloudId === CURRENT_CLOUD_ID);
+              return me?.role === "Owner" || me?.role === "Admin";
+            }}
             onDelete={(row) => {
               deleteGroup(row.id as string);
               setGroups((prev) => prev.filter((g) => g.id !== row.id));
@@ -171,13 +202,6 @@ export function GroupsListPage({ onViewGroup }: { onViewGroup: (id: string) => v
         </TabsContent>
       </Tabs>
 
-      <CreateGroupDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        onCreate={(name, permissions, projectPermissions) =>
-          setGroups((prev) => [...prev, createGroup(name, permissions, projectPermissions)])
-        }
-      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { BellRing } from "@/components/animate-ui/icons/bell-ring";
 import { Check } from "@/components/animate-ui/icons/check";
@@ -17,7 +17,6 @@ import { UserRound } from "@/components/animate-ui/icons/user-round";
 import { Wallet } from "@/components/animate-ui/icons/wallet";
 import { Search, UsersRound } from "lucide-react";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -36,22 +35,14 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { RedeemDialog } from "@/components/RedeemDialog";
 import { useAccountBalance } from "@/context/AccountBalanceContext";
+import { AvatarArt } from "@/components/AvatarArt";
 import { useAccess } from "@/context/AccessContext";
-import { groupAccessFor } from "@/data/groupAccess";
-import { FEATURES } from "@/data/nav";
+import {
+  appearanceSnapshot,
+  PROFILE_APPEARANCE,
+  subscribeAppearance,
+} from "@/data/appearance";
 import { useFirstUser } from "@/firstusersrc/FirstUserContext";
-
-/* Initial-letter avatars for groups, coloured by position — the same
-   trick the sidebar's project chips use, so a group reads as a thing
-   with an identity rather than a row of text. */
-const GROUP_AVATAR_COLORS = [
-  "bg-amber-500",
-  "bg-indigo-500",
-  "bg-emerald-500",
-  "bg-rose-500",
-  "bg-sky-500",
-  "bg-violet-500",
-];
 
 /* ------------------------------------------------------------------ *
  * Top bar
@@ -117,6 +108,11 @@ export function Topbar({
   const { isFirstUser, toggleFirstUser } = useFirstUser();
   const { khr, bg, creditKHR, creditBG } = useAccountBalance();
   const { groups, viewAsGroupId, viewAsGroup, setViewAsGroupId } = useAccess();
+  /* Your own avatar is module state, so this subscribes to it the same
+     way the organization list subscribes to GROUPS — pick an icon on
+     Profile and the corner changes with it. */
+  useSyncExternalStore(subscribeAppearance, appearanceSnapshot);
+  const me = PROFILE_APPEARANCE;
   /* A filter only earns its space once the list is long enough to need
      one; below that it's a box between you and four names. */
   const [groupSearch, setGroupSearch] = useState("");
@@ -289,41 +285,69 @@ export function Topbar({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
+            {/* The corner avatar is the one thing visible on every
+                screen, so it carries which identity is in use — an
+                organization's initial in its own colour, not yours.
+                Reading "CP" while looking at somebody else's services
+                is how you forget you're not yourself. */}
             <button
               type="button"
-              aria-label="Account menu"
-              className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40"
+              aria-label={
+                viewAsGroup ? `Account menu · acting as ${viewAsGroup.name}` : "Account menu"
+              }
+              title={viewAsGroup ? `Acting as ${viewAsGroup.name}` : undefined}
+              className={
+                "rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
+                (viewAsGroup
+                  ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-white dark:ring-offset-zinc-950"
+                  : "")
+              }
             >
-              <Avatar className="h-8 w-8">
-                <AvatarImage src="" alt="" />
-                <AvatarFallback className="bg-zinc-200 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  CP
-                </AvatarFallback>
-              </Avatar>
+              {viewAsGroup ? (
+                <AvatarArt
+                  iconId={viewAsGroup.iconId}
+                  colorId={viewAsGroup.colorId}
+                  fallback={viewAsGroup.name.charAt(0).toUpperCase()}
+                  padding="26%"
+                  className="h-8 w-8 rounded-full text-xs"
+                />
+              ) : (
+                <AvatarArt
+                  iconId={me.iconId}
+                  colorId={me.colorId}
+                  fallback="CP"
+                  padding="26%"
+                  className="h-8 w-8 rounded-full text-xs"
+                />
+              )}
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-[240px]">
-            <DropdownMenuLabel className="font-normal">
-              <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Cloud+ User</p>
-              <p className="mt-0.5 truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">
-                cloudplus@sabay.com
-              </p>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-
-            {/* Whose access the app is shown through. It belongs on the
-                account menu because it's a fact about *you*, and this
-                is the one control reachable from every screen —
-                including the ones a group's policies leave you on.
-
-                One row that opens a panel, rather than the whole list
-                inline: the list is the rare thing you want and the
-                menu's own items are the common one, so the list
-                shouldn't be what you scroll past to reach Log out. */}
+          <DropdownMenuContent align="end" className="w-[260px]">
+            {/* The identity row *is* the switcher: it shows who you're
+                acting as right now, and opens the list of everyone you
+                could be instead. Two rows saying the same thing —
+                "you are X" and "change X" — was one too many. */}
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="gap-2">
-                <UsersRound className="h-4 w-4 shrink-0" />
-                <span className="flex-1 truncate">Switch group</span>
+              <DropdownMenuSubTrigger className="gap-2.5 px-2 py-2">
+                <AvatarArt
+                  iconId={viewAsGroup ? viewAsGroup.iconId : me.iconId}
+                  colorId={viewAsGroup ? viewAsGroup.colorId : me.colorId}
+                  fallback={viewAsGroup ? viewAsGroup.name.charAt(0).toUpperCase() : "CP"}
+                  padding="26%"
+                  className="h-8 w-8 rounded-full text-[11px]"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                    {viewAsGroup ? viewAsGroup.name : "Cloud+ User"}
+                  </span>
+                  <span className="block truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                    {viewAsGroup
+                      ? `${viewAsGroup.members.length} member${
+                          viewAsGroup.members.length === 1 ? "" : "s"
+                        } · organization`
+                      : "cloudplus@sabay.com"}
+                  </span>
+                </span>
               </DropdownMenuSubTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuSubContent className="w-[282px] p-0">
@@ -341,7 +365,7 @@ export function Topbar({
                            navigation, which would steal every
                            keystroke from this box. */
                         onKeyDown={(e) => e.stopPropagation()}
-                        placeholder="Search groups..."
+                        placeholder="Search organizations..."
                         className="h-5 border-0 p-0 text-[13px] shadow-none focus-visible:ring-0"
                       />
                     </div>
@@ -356,11 +380,13 @@ export function Topbar({
                       onSelect={() => setViewAsGroupId(null)}
                       className="gap-3 px-2 py-2"
                     >
-                      <Avatar className="h-8 w-8 shrink-0">
-                        <AvatarFallback className="bg-zinc-200 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                          CP
-                        </AvatarFallback>
-                      </Avatar>
+                      <AvatarArt
+                        iconId={me.iconId}
+                        colorId={me.colorId}
+                        fallback="CP"
+                        padding="26%"
+                        className="h-8 w-8 rounded-full text-[11px]"
+                      />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
                           Cloud+ User
@@ -374,37 +400,27 @@ export function Topbar({
                       )}
                     </DropdownMenuItem>
 
-                    {visibleGroups.map((group, i) => {
-                      const granted = groupAccessFor(group).features.length;
+                    {visibleGroups.map((group) => {
                       return (
                         <DropdownMenuItem
                           key={group.id}
                           onSelect={() => setViewAsGroupId(group.id)}
                           className="gap-3 px-2 py-2"
                         >
-                          <Avatar className="h-8 w-8 shrink-0">
-                            <AvatarFallback
-                              className={
-                                "text-[11px] font-medium text-white " +
-                                GROUP_AVATAR_COLORS[i % GROUP_AVATAR_COLORS.length]
-                              }
-                            >
-                              {group.name.charAt(0).toUpperCase()}
-                            </AvatarFallback>
-                          </Avatar>
+                          <AvatarArt
+                            iconId={group.iconId}
+                            colorId={group.colorId}
+                            fallback={group.name.charAt(0).toUpperCase()}
+                            padding="26%"
+                            className="h-8 w-8 rounded-full text-[11px]"
+                          />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
                               {group.name}
                             </span>
-                            {/* What picking it would actually do, so
-                                the choice isn't made blind from a
-                                name alone. */}
                             <span className="block truncate text-[11.5px] text-zinc-500 dark:text-zinc-400">
                               {group.members.length} member
-                              {group.members.length === 1 ? "" : "s"} ·{" "}
-                              {granted === 0
-                                ? "no services"
-                                : `${granted} of ${FEATURES.length} services`}
+                              {group.members.length === 1 ? "" : "s"}
                             </span>
                           </span>
                           {group.id === viewAsGroupId && (
@@ -419,12 +435,12 @@ export function Topbar({
                         typed. */}
                     {groups.length === 0 && (
                       <p className="px-2 py-3 text-center text-[12px] text-zinc-400 dark:text-zinc-500">
-                        You&apos;re not in any group yet. Accept an invite under Group Members.
+                        You&apos;re not in any organization yet. Accept an invite under Organization.
                       </p>
                     )}
                     {groups.length > 0 && visibleGroups.length === 0 && (
                       <p className="px-2 py-3 text-center text-[12px] text-zinc-400 dark:text-zinc-500">
-                        No group matches &ldquo;{groupSearch.trim()}&rdquo;.
+                        No organization matches &ldquo;{groupSearch.trim()}&rdquo;.
                       </p>
                     )}
                   </div>
@@ -438,7 +454,7 @@ export function Topbar({
                           className="gap-2 text-[#1C75BC] focus:text-[#1C75BC] dark:text-[#6FA8D8] dark:focus:text-[#6FA8D8]"
                         >
                           <UsersRound className="h-4 w-4 shrink-0" />
-                          <span className="flex-1 truncate">Manage groups</span>
+                          <span className="flex-1 truncate">Manage organizations</span>
                         </DropdownMenuItem>
                       </div>
                     </>

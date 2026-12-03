@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -10,14 +11,15 @@ import {
 import { groupsForUser, groupsSnapshot, subscribeGroups, type Group } from "../data/groups";
 import { groupAccessFor, type GroupAccess, type ManageId } from "../data/groupAccess";
 import type { FeatureId } from "../data/nav";
+import { useProject } from "./ProjectContext";
 
 /* ------------------------------------------------------------------ *
  * Whose access the app is being shown through.
  *
  * By default you're yourself and everything is on screen. Pick one of
- * your groups instead and the app renders as that group's member sees
- * it: only the services its policies grant. The switch lives on
- * Profile → Access, where the reasons are shown beside it.
+ * your organizations instead and the app renders as one of its members
+ * sees it: only the services its policies grant. The switch lives on
+ * the account menu, beside the rest of your identities.
  *
  * Derived from the live GROUPS array, so editing a policy re-filters
  * the nav immediately rather than needing its own copy of the rules.
@@ -28,8 +30,12 @@ interface AccessContextValue {
   viewAsGroupId: string | null;
   viewAsGroup: Group | null;
   setViewAsGroupId: (id: string | null) => void;
-  /** Null while viewing as the owner — nothing is filtered. */
+  /** Null while viewing as yourself — nothing is filtered. */
   access: GroupAccess | null;
+  /* The projects the acting organization was granted something on, or
+     null as yourself. An organization doesn't hand you the account —
+     it hands you the projects its policies name, and only those. */
+  allowedProjectIds: string[] | null;
   allowsFeature: (id: FeatureId) => boolean;
   allowsManage: (id: ManageId) => boolean;
   /** Whether a Layout `page` id is reachable at all right now. */
@@ -57,12 +63,13 @@ const PAGE_MANAGE: Record<string, ManageId> = {
 };
 
 export function AccessProvider({ children }: { children: ReactNode }) {
+  const { activeProjectId, setActiveProjectId } = useProject();
   const [viewAsGroupId, setViewAsGroupId] = useState<string | null>(null);
 
-  /* Only the groups you actually belong to. GROUPS is a plain array
-     React can't watch, so this subscribes to its version counter —
-     accept an invite on the Invites tab and the group is switchable
-     immediately, rather than after some unrelated re-render. */
+  /* Only the organizations you actually belong to. GROUPS is a plain
+     array React can't watch, so this subscribes to its version counter
+     — accept an invite on the Invites tab and the organization is
+     switchable immediately, not after some unrelated re-render. */
   const groupsVersion = useSyncExternalStore(subscribeGroups, groupsSnapshot);
   // The version counter IS the dependency: groupsForUser() reads a
   // mutable array the linter can't see.
@@ -70,15 +77,34 @@ export function AccessProvider({ children }: { children: ReactNode }) {
   const groups = useMemo(() => groupsForUser(), [groupsVersion]);
   const viewAsGroup = groups.find((g) => g.id === viewAsGroupId) ?? null;
 
-  /* Across every project the group holds a policy on — acting as a
-     group hides the project switcher, so "what does this group let me
-     do" is the only question left to ask. */
-  const access = useMemo(
-    () => (viewAsGroup ? groupAccessFor(viewAsGroup) : null),
-    // Editing a policy changes what the group reaches, so the version
-    // counter belongs here too — same reason as above.
+  /* Which projects this organization let you into — the distinct
+     projects its policies name. Nothing else on the account exists
+     while you're acting as it. */
+  const allowedProjectIds = useMemo(
+    () => (viewAsGroup ? [...new Set(viewAsGroup.policies.map((p) => p.projectId))] : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [viewAsGroup, groupsVersion]
+  );
+
+  /* Standing on a project the organization wasn't granted would show
+     its name over somebody else's resources, so switching lands you on
+     one it actually holds. */
+  useEffect(() => {
+    if (!allowedProjectIds || allowedProjectIds.length === 0) return;
+    if (!activeProjectId || !allowedProjectIds.includes(activeProjectId)) {
+      setActiveProjectId(allowedProjectIds[0]);
+    }
+  }, [allowedProjectIds, activeProjectId, setActiveProjectId]);
+
+  /* Per project, not pooled: an organization can be an admin on one of
+     its projects and read-only on the next, so what you can reach has
+     to answer to which one you're standing in. */
+  const access = useMemo(
+    () => (viewAsGroup ? groupAccessFor(viewAsGroup, activeProjectId) : null),
+    // Editing a policy changes what the organization reaches, so the
+    // version counter belongs here too.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [viewAsGroup, activeProjectId, groupsVersion]
   );
 
   const value = useMemo<AccessContextValue>(() => {
@@ -101,11 +127,12 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       viewAsGroup,
       setViewAsGroupId,
       access,
+      allowedProjectIds,
       allowsFeature,
       allowsManage,
       allowsPage,
     };
-  }, [access, groups, viewAsGroup, viewAsGroupId]);
+  }, [access, allowedProjectIds, groups, viewAsGroup, viewAsGroupId]);
 
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;
 }

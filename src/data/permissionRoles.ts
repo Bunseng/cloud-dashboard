@@ -45,13 +45,13 @@ export const PERMISSION_ROLE_GROUPS: PermissionRoleGroup[] = [
         id: "project-super-admin",
         name: "Super Administrator — All Privileges",
         description:
-          "Can change any setting in this project, buy services, update billing, and manage group membership — including revoking other Super Administrators.",
+          "Can change any setting in this project, buy services, update billing, and manage organization membership — including revoking other Super Administrators.",
       },
       {
         id: "project-admin",
         name: "Administrator",
         description:
-          "Full access to the project and its subscriptions. Cannot manage group membership or the billing profile.",
+          "Full access to the project and its subscriptions. Cannot manage organization membership or the billing profile.",
       },
       {
         id: "project-admin-read",
@@ -80,8 +80,8 @@ export const PERMISSION_ROLE_GROUPS: PermissionRoleGroup[] = [
       },
       {
         id: "group-admin",
-        name: "Group Membership Admin",
-        description: "Can invite and remove members, and edit this group's policies.",
+        name: "Organization Membership Admin",
+        description: "Can invite and remove members, and edit this organization's policies.",
       },
       {
         id: "audit-read",
