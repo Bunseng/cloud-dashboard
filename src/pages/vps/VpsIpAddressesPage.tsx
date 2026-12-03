@@ -151,7 +151,6 @@ export function assignVpsIpAddress(id: string, instance?: string) {
     target.network.publicIp = ip.address;
     target.network.sshCommand = `ssh root@${ip.address}`;
     target.network.publicIpKind = ip.kind;
-    target.network.pendingRestart = true;
   }
 
   /* The server that lost the address doesn't silently keep showing it —
@@ -163,7 +162,6 @@ export function assignVpsIpAddress(id: string, instance?: string) {
     left.network.publicIp = replacement?.address ?? "";
     left.network.sshCommand = replacement ? `ssh root@${replacement.address}` : "";
     left.network.publicIpKind = replacement?.kind;
-    left.network.pendingRestart = true;
   }
 }
 
@@ -182,8 +180,8 @@ export function resumeVpsIpSubscription(id: string) {
 }
 
 /* Terminating releases the address back to the pool. Whatever server
-   held it loses it the same way a move would — including the restart —
-   so there's no path where a server quietly keeps an address that no
+   held it loses it the same way a move would, restart and all, so
+   there's no path where a server quietly keeps an address that no
    longer belongs to the account. */
 export function terminateVpsIpAddress(id: string) {
   const ip = VPS_IP_ADDRESSES.find((x) => x.id === id);
@@ -191,12 +189,6 @@ export function terminateVpsIpAddress(id: string) {
   if (ip.assignedTo) assignVpsIpAddress(id, undefined);
   const i = VPS_IP_ADDRESSES.findIndex((x) => x.id === id);
   if (i >= 0) VPS_IP_ADDRESSES.splice(i, 1);
-}
-
-/** Cleared once the server has actually been through a restart. */
-export function clearVpsPendingRestart(instanceName: string) {
-  const instance = VPS_INSTANCES[instanceName];
-  if (instance) instance.network.pendingRestart = false;
 }
 
 /* A server built in this session was never seeded into the list above,
@@ -682,9 +674,10 @@ function MoveIpDialog({
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
             <RotateCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <div className="min-w-0">
-              {/* The restart leads, but as something still owed — saving
-                  doesn't perform it. Promising a restart the save never
-                  does would be worse than not mentioning it. */}
+              {/* This dialog is the ask. Saving applies the move and
+                  restarts whatever it touched, so the warning names
+                  what's about to happen rather than leaving a job
+                  owed on some other page. */}
               <p className="text-[12.5px] font-semibold text-amber-900 dark:text-amber-200">
                 {(() => {
                   const restarting = [
@@ -693,13 +686,13 @@ function MoveIpDialog({
                   ].filter(Boolean) as string[];
                   if (restarting.length === 0) return "This takes the address out of service";
                   return restarting.length > 1
-                    ? `${restarting.join(" and ")} will need a restart`
-                    : `${restarting[0]} will need a restart`;
+                    ? `${restarting.join(" and ")} restart now`
+                    : `${restarting[0]} restarts now`;
                 })()}
               </p>
               <p className="mt-0.5 text-[12.5px] leading-relaxed text-amber-800 dark:text-amber-300">
                 {chosen
-                  ? `Nothing restarts now — a server only reads its address at boot, so ${chosen} keeps answering on the old one until you restart it yourself, from its own page. `
+                  ? `A server only reads its address at boot, so ${chosen} reboots to come up on it — open connections to it will drop. `
                   : "Nothing reaches this address until you give it to a server. "}
                 {displaced && (
                   <>
@@ -729,7 +722,7 @@ function MoveIpDialog({
             }}
             className="h-9 text-sm"
           >
-            {detaching ? "Detach address" : "Move address"}
+            {detaching ? "Detach & restart" : "Move & restart"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -186,7 +186,7 @@ export function Sidebar({
         )}
       </div>
 
-      <nav className="flex flex-1 flex-col overflow-y-auto px-3 pb-4">
+      <nav className="scrollbar-none flex flex-1 flex-col overflow-y-auto px-3 pb-4">
         {/* Project label — a plain static header, same as Feature/Manage.
             It names whichever identity is on the chip below: viewing as
             a group, the group is the headline and the project drops to
@@ -200,32 +200,25 @@ export function Sidebar({
           <span>{collapsed ? "···" : viewAsGroup ? "Group" : "Project"}</span>
         </div>
 
-        {/* Viewing as a group, the chip is a label rather than a
-            switcher: a member doesn't choose which project their
-            group's policies were written for. The project is still
-            named underneath, and changing it means going back to your
-            own access on Profile → Access first. */}
+        {/* Acting as a group, there's no project to pick: the group's
+            access is whatever its policies grant, wherever they were
+            written. So the chip is a label — the group's name, and
+            nothing else. Your own projects come back the moment you
+            switch back to yourself on Profile → Access. */}
         {viewAsGroup ? (
           <div
-            title={
-              collapsed
-                ? `${viewAsGroup.name} · ${activeProject?.name ?? "No project"}`
-                : "Switch back to Account owner on Profile → Access to change project"
-            }
+            title={viewAsGroup.name}
             className={
-              "mb-2 flex w-full items-center gap-2 rounded-lg text-sm text-zinc-800 dark:text-zinc-200 " +
-              (collapsed ? "h-8 justify-center p-0" : "h-auto px-2 py-1.5")
+              "mb-2 flex h-8 w-full items-center gap-2 rounded-lg text-sm text-zinc-800 dark:text-zinc-200 " +
+              (collapsed ? "justify-center p-0" : "px-2")
             }
           >
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-500 text-white">
               <Users className="h-3 w-3" />
             </span>
             {!collapsed && (
-              <span className="min-w-0 flex-1 text-left">
-                <span className="block truncate font-medium">{viewAsGroup.name}</span>
-                <span className="block truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                  {activeProject?.name ?? "No project"}
-                </span>
+              <span className="min-w-0 flex-1 truncate text-left font-medium">
+                {viewAsGroup.name}
               </span>
             )}
             {!collapsed && <Lock className="h-3 w-3 shrink-0 text-zinc-400" />}

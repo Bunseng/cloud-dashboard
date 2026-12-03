@@ -59,3 +59,20 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer utilities {
+  /* A scrollbar that takes no width and draws nothing, for a column
+     that scrolls but shouldn't advertise it — the sidebar overflows
+     only on short viewports or long nav lists, and a track appearing
+     there both reflows the rows and reads as a second page edge. The
+     wheel, trackpad, keyboard and touch all still scroll it. */
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+}

@@ -571,8 +571,8 @@ export function vpsStepSummary(
     snapshotTierId: string;
     specChoices: Record<string, number>;
     specEnabled: boolean;
-    extraIps: number;
-    useFreeIp: boolean;
+    /** "free", or the address bought for this server. */
+    publicIp: string;
   }
 ): string | undefined {
   switch (step) {
@@ -597,15 +597,12 @@ export function vpsStepSummary(
       const names = ctx.sshKeys.filter((k) => ctx.selectedSshKeyIds.includes(k.id)).map((k) => k.name);
       return names.length ? names.join(", ") : "No key added";
     }
-    case "network": {
-      const count = (ctx.useFreeIp ? 1 : 0) + ctx.extraIps;
-      if (count === 0) return "No IP address";
-      const paid = ctx.extraIps * EXTRA_IP_PRICE_KHR;
-      const label = count === 1 ? "1 IP address" : `${count} IP addresses`;
-      return paid > 0
-        ? `${label} · +${paid.toLocaleString()} KHR/mo`
-        : `${label} · free`;
-    }
+    case "network":
+      // One public address — free or bought — plus the private
+      // network, which every server gets and nobody chooses.
+      return ctx.publicIp === "free"
+        ? "Public + private network · free"
+        : `${ctx.publicIp} · +${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo`;
     case "snapshot": {
       if (!ctx.snapshotEnabled) return "Off";
       const t = SNAPSHOT_TIERS.find((s) => s.id === ctx.snapshotTierId) ?? SNAPSHOT_TIERS[0];
@@ -719,7 +716,6 @@ export function VpsCostSummary({
   tier,
   specChoices,
   specEnabled,
-  extraIps = 0,
   snapshotEnabled,
   snapshotTier,
   total,
@@ -727,8 +723,6 @@ export function VpsCostSummary({
   tier: PricingPlan;
   specChoices: Record<string, number>;
   specEnabled: boolean;
-  /** Addresses bought beyond the free one — absent on the upgrade flow. */
-  extraIps?: number;
   snapshotEnabled: boolean;
   snapshotTier: PricingPlan;
   total: number;
@@ -741,13 +735,6 @@ export function VpsCostSummary({
     if (added > 0) {
       rows.push([a.specLabel, `+${added.toLocaleString()} ${a.unit}`, added * a.rateKHR]);
     }
-  }
-  if (extraIps > 0) {
-    rows.push([
-      "IP Address",
-      `+${extraIps} extra`,
-      extraIps * EXTRA_IP_PRICE_KHR,
-    ]);
   }
   if (snapshotEnabled) rows.push(["Snapshot", snapshotTier.name, snapshotTier.priceKHR]);
 
@@ -1105,9 +1092,9 @@ const VPS_NETWORK_OPTIONS: {
 }[] = [
   {
     id: "ipv4",
-    label: "IP Address",
+    label: "Public Network",
     what: "A public IPv4 address — how people reach your server.",
-    why: "Point a domain at it, open it in a browser, or SSH in from anywhere. One address is free with the server; anything beyond it is billed monthly and can be released any time under VPS → IP Address.",
+    why: "Point a domain at it, open it in a browser, or SSH in from anywhere. One server holds one public address; swap it for another, or add more to the account, under VPS → IP Address once it's running.",
     included: true,
   },
   {
@@ -1119,28 +1106,30 @@ const VPS_NETWORK_OPTIONS: {
   },
 ];
 
-/* One row in the IP Address choice list — the free address, an
-   address already bought, or one sitting idle on the account. All
-   three are the same kind of decision ("does this server get this
-   address?"), so they're the same kind of row. */
+/* One row in the public-address choice list — the free address, one
+   already on the account, a newly bought one, or none at all. A server
+   holds exactly one, so these are alternatives rather than a basket:
+   radio rows, not checkboxes. */
 function IpChoiceRow({
   id,
+  value,
   checked,
-  onCheckedChange,
   title,
   mono,
   note,
   badge,
   price,
+  children,
 }: {
   id: string;
+  value: string;
   checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
   title: string;
   mono?: boolean;
   note: string;
   badge?: string;
   price: string;
+  children?: ReactNode;
 }) {
   return (
     <li
@@ -1151,12 +1140,7 @@ function IpChoiceRow({
           : "border-zinc-200 dark:border-zinc-800")
       }
     >
-      <Checkbox
-        id={id}
-        checked={checked}
-        onCheckedChange={(next) => onCheckedChange(next === true)}
-        className="mt-0.5 shrink-0"
-      />
+      <RadioGroupItem value={value} id={id} className="mt-0.5 shrink-0" />
       <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
         <span className="flex flex-wrap items-center gap-2">
           <span
@@ -1176,6 +1160,7 @@ function IpChoiceRow({
         <span className="mt-0.5 block text-[12px] leading-snug text-zinc-500 dark:text-zinc-400">
           {note}
         </span>
+        {children}
       </label>
       <span className="shrink-0 whitespace-nowrap text-[12px] font-medium text-zinc-600 dark:text-zinc-300">
         {price}
@@ -1185,41 +1170,39 @@ function IpChoiceRow({
 }
 
 export function VpsNetworkStep({
-  useFreeIp,
-  onUseFreeIpChange,
-  availableIps,
-  selectedIps,
-  onAttach,
-  onDetach,
+  publicIpChoice,
+  onPublicIpChoiceChange,
+  ownedIps,
   onBuy,
 }: {
-  useFreeIp: boolean;
-  onUseFreeIpChange: (use: boolean) => void;
-  /** Idle extra addresses already on the account. */
-  availableIps: VpsIpAddress[];
-  selectedIps: VpsIpAddress[];
-  onAttach: (id: string) => void;
-  onDetach: (id: string) => void;
+  /** "free", or the id of an address on the account. */
+  publicIpChoice: string;
+  onPublicIpChoiceChange: (choice: string) => void;
+  /** Extra addresses already owned and not attached to anything. */
+  ownedIps: VpsIpAddress[];
   onBuy: () => void;
 }) {
   const ipv4 = VPS_NETWORK_OPTIONS.find((o) => o.id === "ipv4")!;
   // Comes with the server and can't be turned off, so it's shown
   // ticked and locked rather than offered as a choice.
   const alwaysOn = VPS_NETWORK_OPTIONS.filter((o) => o.included && o.id !== "ipv4");
-  const nothingPicked = !useFreeIp && selectedIps.length === 0;
+
+  const boughtPicked = publicIpChoice !== "free";
+  /* Which bought address the second option means. It remembers the
+     last one picked so switching back to Free and forward again
+     doesn't silently land on a different address. */
+  const activeOwned = ownedIps.find((ip) => ip.id === publicIpChoice) ?? ownedIps[0];
 
   return (
     <>
       <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-        How this server can be reached. Pick the public addresses it gets — the free one, any you
-        already own, or buy another. Its private network is created with it.
+        How this server can be reached. It gets one public address and its own private network.
       </p>
 
-      {/* Free / already bought / buy new are three ways of answering
-          one question, so they're one checklist rather than a locked
-          card with a separate shop underneath it. The addresses come
-          from the same store as VPS → IP Address, and "Buy" purchases
-          one straight away and ticks it. */}
+      {/* One server, one public address, so this is a single choice:
+          the free one, or one you've bought. Several bought addresses
+          collapse into a dropdown rather than stretching the list —
+          they're all the same answer to the same question. */}
       <div className="mt-4 rounded-lg border border-zinc-200 px-3 py-3 dark:border-zinc-800">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1236,49 +1219,69 @@ export function VpsNetworkStep({
           {ipv4.why}
         </p>
 
-        <ul className="mt-3 space-y-2">
-          <IpChoiceRow
-            id="ip-free"
-            checked={useFreeIp}
-            onCheckedChange={onUseFreeIpChange}
-            title="Free address"
-            // One per server, once — it isn't a discount you can apply
-            // to a second address, so the row says so rather than
-            // letting anyone assume more free ones are available.
-            note="One per server, this one time only — assigned from our pool when the server is provisioned. Every address after it is billed."
-            badge="Free"
-            price="0 KHR"
-          />
-
-          {selectedIps.map((ip) => (
+        <RadioGroup
+          value={boughtPicked ? "bought" : "free"}
+          onValueChange={(v) =>
+            onPublicIpChoiceChange(v === "free" ? "free" : activeOwned?.id ?? "free")
+          }
+          className="mt-3 space-y-2"
+          asChild
+        >
+          <ul>
             <IpChoiceRow
-              key={ip.id}
-              id={`ip-${ip.id}`}
-              checked
-              onCheckedChange={() => onDetach(ip.id)}
-              title={ip.address}
-              mono
-              note="Bought — attached to this server."
-              price={`${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo`}
+              id="ip-free"
+              value="free"
+              checked={!boughtPicked}
+              title="Free address"
+              note="Assigned from our pool when the server is provisioned. One per server, this one time only."
+              badge="Free"
+              price="0 KHR"
             />
-          ))}
 
-          {/* Already paid for and sitting idle, so it's offered before
-              selling another one. */}
-          {availableIps.map((ip) => (
-            <IpChoiceRow
-              key={ip.id}
-              id={`ip-${ip.id}`}
-              checked={false}
-              onCheckedChange={() => onAttach(ip.id)}
-              title={ip.address}
-              mono
-              note="Already on your account, not attached to anything."
-              price={`${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo`}
-            />
-          ))}
-        </ul>
+            {/* Only offered once there's something to offer — an empty
+                "use one you've bought" row would be a dead end. */}
+            {ownedIps.length > 0 && (
+              <IpChoiceRow
+                id="ip-bought"
+                value="bought"
+                checked={boughtPicked}
+                title="An address you've bought"
+                note={
+                  ownedIps.length > 1
+                    ? "You own several that aren't attached to anything — pick which one this server takes."
+                    : "Already on your account, not attached to anything."
+                }
+                price={`${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo`}
+              >
+                {ownedIps.length > 1 ? (
+                  <Select
+                    value={activeOwned?.id ?? ""}
+                    onValueChange={onPublicIpChoiceChange}
+                  >
+                    <SelectTrigger className="mt-2 h-9 w-full max-w-[240px] font-mono text-[13px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ownedIps.map((ip) => (
+                        <SelectItem key={ip.id} value={ip.id} className="font-mono text-[13px]">
+                          {ip.address}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <span className="mt-1 block font-mono text-[13px] text-zinc-900 dark:text-zinc-100">
+                    {activeOwned?.address}
+                  </span>
+                )}
+              </IpChoiceRow>
+            )}
+          </ul>
+        </RadioGroup>
 
+        {/* Buying is a purchase, not a selection, so it's a button
+            rather than another row — and what it buys becomes this
+            server's one address instead of adding to it. */}
         <Button
           type="button"
           variant="outline"
@@ -1286,15 +1289,8 @@ export function VpsNetworkStep({
           className="mt-3 h-9 w-full gap-1.5 text-sm"
         >
           <Globe className="h-4 w-4" />
-          Buy another address — {EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo
+          Buy a dedicated address — {EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo
         </Button>
-
-        {nothingPicked && (
-          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400">
-            With no address, this server won&apos;t be reachable from the internet. You can add one
-            later under VPS → IP Address.
-          </p>
-        )}
       </div>
 
       <div className="mt-2 space-y-2">
@@ -2045,28 +2041,28 @@ export function SubscribePage({
   const [osFamily, setOsFamily] = useState(VPS_OS_FAMILIES[0].family);
   const [osVersion, setOsVersion] = useState(VPS_OS_FAMILIES[0].versions[0]);
   const [province, setProvince] = useState(VPS_PROVINCES[0].name);
-  /* Extra addresses are account-level, exactly like SSH keys: this
-     mirrors the same store VPS → IP Address reads, so one bought here
-     shows up there too. Buying attaches it to this server right away —
-     nothing to confirm twice. */
+  /* A server holds exactly one public address, so this is a single
+     choice rather than a list: the free one, an idle address already
+     on the account, one bought right here, or none. Addresses are
+     account-level, same store VPS → IP Address reads, so one bought
+     here shows up there too. */
   const [ipAddresses, setIpAddresses] = useState(() => [...VPS_IP_ADDRESSES]);
-  const [selectedIpIds, setSelectedIpIds] = useState<string[]>([]);
-  // The free address is a choice too — most servers want it, so it
-  // starts on, but a server given its own bought address doesn't need
-  // one it didn't ask for.
-  const [useFreeIp, setUseFreeIp] = useState(true);
-  // Buying is a charge, so it asks first — the only step in this
-  // wizard that spends money before checkout does.
-  const [buyIpConfirmOpen, setBuyIpConfirmOpen] = useState(false);
-  const selectedIps = ipAddresses.filter((ip) => selectedIpIds.includes(ip.id));
-  const availableIps = ipAddresses.filter(
-    (ip) => ip.kind === "extra" && !ip.assignedTo && !selectedIpIds.includes(ip.id)
-  );
-  const extraIps = selectedIpIds.length;
+  const [publicIpChoice, setPublicIpChoice] = useState("free");
+  /* Buying an address is a charge, so it goes through the same two
+     popups a plan does — pick a method, then pay — rather than a
+     confirm that spends money on an OK. */
+  const [buyIpOpen, setBuyIpOpen] = useState(false);
+  const [ipPayOpen, setIpPayOpen] = useState(false);
+  const ownedIps = ipAddresses.filter((ip) => ip.kind === "extra" && !ip.assignedTo);
+  const chosenIp = ipAddresses.find((ip) => ip.id === publicIpChoice);
+  // Only a bought address costs anything; the free one and "none" don't.
+  const extraIpKHR = chosenIp ? EXTRA_IP_PRICE_KHR : 0;
   function buyExtraIp() {
     const bought = buyVpsIpAddress({ label: hostname.trim() || undefined });
     setIpAddresses((prev) => [...prev, bought]);
-    setSelectedIpIds((prev) => [...prev, bought.id]);
+    // Bought for *this* server, so it becomes its address — buying one
+    // and then having to pick it would be asking twice.
+    setPublicIpChoice(bought.id);
   }
   // SSH keys are account-level and reusable — same store Create VPS
   // reads/writes, so a key added in either place shows up in both.
@@ -2183,8 +2179,7 @@ export function SubscribePage({
       snapshotTierId,
       specChoices,
       specEnabled: addOnsActive,
-      extraIps,
-      useFreeIp,
+      publicIp: chosenIp ? chosenIp.address : publicIpChoice,
     });
   }
 
@@ -2212,9 +2207,6 @@ export function SubscribePage({
   // resource directly, so it never stacks on top of one.
   const addOnsActive = specEnabled && !(isNewVps && vpsPlanMode === "custom");
   const specExtraKHR = specExtraCost(tier, specChoices, addOnsActive);
-  // One address is free with the server; anything past that is bought
-  // here and billed monthly alongside it.
-  const extraIpKHR = extraIps * EXTRA_IP_PRICE_KHR;
   const vpsTotalKHR =
     tier.priceKHR + specExtraKHR + extraIpKHR + (snapshotEnabled ? snapshotTier.priceKHR : 0);
   const resolvedSpecs = finalSpecs(tier, specChoices, addOnsActive);
@@ -2239,12 +2231,12 @@ export function SubscribePage({
       price: specExtraKHR,
     });
   }
-  if (extraIps > 0) {
+  if (chosenIp) {
     vpsBreakdown.push({
       step: "network",
-      label: "IP Address",
-      detail: `${extraIps} extra`,
-      price: extraIps * EXTRA_IP_PRICE_KHR,
+      label: "Public Network",
+      detail: chosenIp.address,
+      price: EXTRA_IP_PRICE_KHR,
     });
   }
   if (snapshotEnabled) {
@@ -2490,15 +2482,10 @@ export function SubscribePage({
                     )}
                     {currentVpsStep.step === "network" && (
                       <VpsNetworkStep
-                        useFreeIp={useFreeIp}
-                        onUseFreeIpChange={setUseFreeIp}
-                        availableIps={availableIps}
-                        selectedIps={selectedIps}
-                        onAttach={(id) => setSelectedIpIds((prev) => [...prev, id])}
-                        onDetach={(id) =>
-                          setSelectedIpIds((prev) => prev.filter((x) => x !== id))
-                        }
-                        onBuy={() => setBuyIpConfirmOpen(true)}
+                        publicIpChoice={publicIpChoice}
+                        onPublicIpChoiceChange={setPublicIpChoice}
+                        ownedIps={ownedIps}
+                        onBuy={() => setBuyIpOpen(true)}
                       />
                     )}
                     {currentVpsStep.step === "snapshot" && (
@@ -2621,7 +2608,7 @@ export function SubscribePage({
                       snapshotEnabled,
                       snapshotTierId: snapshotEnabled ? snapshotTier.id : undefined,
                       specs: purchasedSpecs,
-                      extraIpIds: selectedIpIds,
+                      extraIpIds: chosenIp ? [chosenIp.id] : [],
                     }
                   : undefined
               )
@@ -2703,15 +2690,60 @@ export function SubscribePage({
       )}
 
       {isNewVps && (
-        <ConfirmDialog
-          open={buyIpConfirmOpen}
-          onOpenChange={setBuyIpConfirmOpen}
-          title="Buy an IP address?"
-          description={`One extra public IPv4 address at ${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR / month. It's added to your account straight away and attached to this server — release it any time under VPS → IP Address to stop the charge.`}
-          confirmLabel={`Buy · ${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo`}
-          onConfirm={() => {
+        <Dialog open={buyIpOpen} onOpenChange={setBuyIpOpen}>
+          <DialogContent className="max-w-[480px]">
+            <DialogHeader>
+              <DialogTitle>Buy a public address</DialogTitle>
+              <DialogDescription>
+                It&apos;s added to your account straight away and becomes this server&apos;s
+                address instead of the free one.
+              </DialogDescription>
+            </DialogHeader>
+            <PaymentMethodPicker
+              summary={
+                <Card>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                        Public IPv4 address
+                      </p>
+                      <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
+                        Billed monthly · release it any time under VPS → IP Address to stop the
+                        charge.
+                      </p>
+                    </div>
+                    <p className="shrink-0 whitespace-nowrap text-sm font-bold text-zinc-900 dark:text-zinc-50">
+                      {EXTRA_IP_PRICE_KHR.toLocaleString()} KHR
+                      <span className="font-medium text-zinc-400">/mo</span>
+                    </p>
+                  </div>
+                </Card>
+              }
+              payLabel={`Pay ${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR`}
+              amount={EXTRA_IP_PRICE_KHR}
+              allowBG
+              selected={method}
+              cards={cards}
+              onSelect={setMethod}
+              onPay={() => setIpPayOpen(true)}
+              onAddCard={() => setAddCardOpen(true)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {isNewVps && (
+        <PayDialog
+          open={ipPayOpen}
+          onOpenChange={setIpPayOpen}
+          amount={EXTRA_IP_PRICE_KHR}
+          selection={resolvePaymentSelection(method, cards)}
+          onSuccess={() => {
+            // Paid for, so it exists now — on the account, and on this
+            // server, without a second decision to make.
             buyExtraIp();
-            setBuyIpConfirmOpen(false);
+            setIpPayOpen(false);
+            setBuyIpOpen(false);
           }}
         />
       )}

@@ -1,5 +1,3 @@
-import { PLACEHOLDER_SUBSCRIPTION_COUNT } from "../../data/billing";
-
 /* ------------------------------------------------------------------ *
  * The instance records themselves, kept apart from the page that
  * renders them so the IP store can seed itself from a server's address
@@ -26,7 +24,6 @@ export interface VpsInstance {
        which it only re-reads on boot — so until it's restarted the
        running machine is still answering on the old one. Saying so is
        the difference between "nothing happened" and "not yet". */
-    pendingRestart?: boolean;
   };
 }
 
@@ -55,11 +52,17 @@ export function sshCommandFor(os: string, publicIp: string): string {
   return `ssh ${osUser(os)}@${publicIp}`;
 }
 
+/* How many VPS subscriptions the account starts with. VPS keeps its
+   own number rather than borrowing the one Run App and Database share:
+   "New Subscription" actually grows this one, so it was never really
+   the same count. */
+export const VPS_SEEDED_INSTANCE_COUNT = 2;
+
 /* One instance per subscription (same multi-subscription model as
    Database) — keyed by name so each "VPS Instance N" gets its own
    editable record instead of all of them sharing one object. */
 export const VPS_INSTANCES: Record<string, VpsInstance> = Object.fromEntries(
-  Array.from({ length: PLACEHOLDER_SUBSCRIPTION_COUNT }, (_, i) => {
+  Array.from({ length: VPS_SEEDED_INSTANCE_COUNT }, (_, i) => {
     const name = `VPS Instance ${i + 1}`;
     return [name, { ...makeVpsInstance(i + 1), name }];
   })

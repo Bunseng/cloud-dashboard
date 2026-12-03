@@ -11,6 +11,7 @@ import {
   type BillingRecord,
 } from "../data/billing";
 import { useFirstUser } from "../firstusersrc/FirstUserContext";
+import { VPS_SEEDED_INSTANCE_COUNT } from "../pages/vps/vpsInstances";
 
 /* ------------------------------------------------------------------ *
  * Account stats — the at-a-glance "how much am I running, and what is
@@ -94,9 +95,13 @@ export function useAccountSummary(): AccountSummary {
     const own = records.filter((r) => r.category === featureId).length;
     if (own > 0) return own;
     // VPS runs subscriptions but hasn't been wired into the billing
-    // ledger yet, so fall back to the same count its tab shows.
+    // ledger yet, so fall back to the same count its tab shows — its
+    // own, since VPS seeds a different number of servers than the
+    // other multi-subscription features.
+    if (isFirstUser) return 0;
+    if (featureId === "vps") return VPS_SEEDED_INSTANCE_COUNT;
     const feature = FEATURES.find((f) => f.id === featureId);
-    return !isFirstUser && feature?.multiSubscription ? PLACEHOLDER_SUBSCRIPTION_COUNT : 0;
+    return feature?.multiSubscription ? PLACEHOLDER_SUBSCRIPTION_COUNT : 0;
   };
 
   const totalSubscriptions = FEATURES.reduce((sum, f) => sum + countFor(f.id), 0);

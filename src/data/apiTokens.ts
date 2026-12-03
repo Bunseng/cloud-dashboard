@@ -15,7 +15,7 @@
  * Every secret is `<prefix><40 hex chars><8-char checksum>`.
  * ------------------------------------------------------------------ */
 
-import { DEFAULT_PERMISSIONS, type GroupPermissions } from "./groups";
+import { makePolicyId, type PermissionPolicy } from "./groups";
 
 export type ApiTokenScope = "user" | "account";
 export type ApiTokenStatus = "Active" | "Disabled";
@@ -52,14 +52,16 @@ export interface ApiToken {
   status: ApiTokenStatus;
   createdOn: string;
   lastUsed: string;
-  permissions: GroupPermissions;
+  /* The same permission policies a group carries — a token grants
+     access the way a group does, so it says so the same way. */
+  policies: PermissionPolicy[];
   expiry: TokenExpiry;
   ipFilter: TokenIpFilter;
 }
 
 export interface NewTokenFields {
   name: string;
-  permissions: GroupPermissions;
+  policies: PermissionPolicy[];
   expiry: TokenExpiry;
   ipFilter: TokenIpFilter;
 }
@@ -105,7 +107,10 @@ export const API_TOKENS: ApiToken[] = [
     status: "Active",
     createdOn: "Aug 2, 2026",
     lastUsed: "2 hours ago",
-    permissions: { ...DEFAULT_PERMISSIONS, runapp: "Admin", storage: "Read & Write" },
+    policies: [
+      { id: "tpol-seed-1", projectId: "proj-web", scope: "runapp", roleIds: ["runapp-admin", "runapp-deploy"] },
+      { id: "tpol-seed-2", projectId: "proj-web", scope: "storage", roleIds: ["storage-read", "object-write"] },
+    ],
     expiry: { preset: "90d" },
     ipFilter: NO_IP_FILTER,
   },
@@ -116,7 +121,9 @@ export const API_TOKENS: ApiToken[] = [
     status: "Active",
     createdOn: "Jul 14, 2026",
     lastUsed: "Never",
-    permissions: { ...DEFAULT_PERMISSIONS, storage: "Read Only" },
+    policies: [
+      { id: "tpol-seed-3", projectId: "proj-web", scope: "storage", roleIds: ["storage-read"] },
+    ],
     expiry: { preset: "none" },
     ipFilter: NO_IP_FILTER,
   },
@@ -127,11 +134,18 @@ export const API_TOKENS: ApiToken[] = [
     status: "Active",
     createdOn: "Jun 20, 2026",
     lastUsed: "1 day ago",
-    permissions: { ...DEFAULT_PERMISSIONS, runapp: "Admin", database: "Admin", vps: "Admin" },
+    policies: [
+      { id: "tpol-seed-4", projectId: "proj-api", scope: "project", roleIds: ["project-admin"] },
+    ],
     expiry: { preset: "none" },
     ipFilter: { mode: "allow", addresses: ["203.0.113.4"] },
   },
 ];
+
+/** New policy rows a token's create view builds, same ids as a group's. */
+export function makeTokenPolicyId() {
+  return makePolicyId();
+}
 
 export function addApiToken(
   fields: NewTokenFields,
@@ -148,7 +162,7 @@ export function addApiToken(
       year: "numeric",
     }),
     lastUsed: "Never",
-    permissions: fields.permissions,
+    policies: fields.policies,
     expiry: fields.expiry,
     ipFilter: fields.ipFilter,
   };

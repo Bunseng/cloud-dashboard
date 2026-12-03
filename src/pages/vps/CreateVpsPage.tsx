@@ -28,6 +28,7 @@ import {
 } from "../../components/PaymentFlow";
 import { addSavedCard, SAVED_CARDS } from "../../data/paymentMethods";
 import { getTierTheme, SERVICE_PRICING } from "../../data/pricing";
+import { VPS_SEEDED_INSTANCE_COUNT } from "./vpsInstances";
 import {
   addVpsSshKey,
   deleteVpsSshKey,
@@ -84,13 +85,12 @@ export interface VpsCreateResult {
    page reload, same as every other mock data store in this app. */
 export const VPS_PROVISIONED: Record<string, VpsCreateResult> = {};
 
-/* How many VPS subscriptions exist — starts at the same fixed count
-   every other multi-subscription Feature uses, but "New Subscription"
-   here actually grows it (unlike Run App/Database, which still just
-   point at Planning) so a newly added VPS subscription has a real
-   number and — same as Subscription 3 always has — lands on this
-   Create VPS form instead of a ready-made instance. */
-export let VPS_SUBSCRIPTION_COUNT = 3;
+/* How many VPS subscriptions exist — one per seeded server to begin
+   with, but "New Subscription" here actually grows it (unlike Run
+   App/Database, which still just point at Planning) so a newly added
+   subscription has a real number and lands on this Create VPS form
+   instead of a ready-made instance. */
+export let VPS_SUBSCRIPTION_COUNT = VPS_SEEDED_INSTANCE_COUNT;
 
 export function addVpsSubscription(): number {
   VPS_SUBSCRIPTION_COUNT += 1;

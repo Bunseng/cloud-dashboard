@@ -33,6 +33,30 @@ export const CLOUD_USERS: CloudUser[] = [
 ];
 
 
+/* GROUPS is a plain mutable array, which React can't see changing.
+   Anything that edits it bumps this counter and tells its listeners,
+   so a view derived from the array — "which groups am I in", "what
+   do they grant" — refreshes the moment a member or policy changes
+   rather than waiting for some unrelated re-render. */
+let groupsVersion = 0;
+const groupListeners = new Set<() => void>();
+
+export function subscribeGroups(fn: () => void) {
+  groupListeners.add(fn);
+  return () => {
+    groupListeners.delete(fn);
+  };
+}
+
+export function groupsSnapshot() {
+  return groupsVersion;
+}
+
+function notifyGroups() {
+  groupsVersion += 1;
+  for (const fn of groupListeners) fn();
+}
+
 export type GroupRole = "Owner" | "Admin" | "Member";
 export const GROUP_ROLES: GroupRole[] = ["Owner", "Admin", "Member"];
 
@@ -163,26 +187,33 @@ export function createGroup(
   permissions: GroupPermissions = { ...DEFAULT_PERMISSIONS },
   projectPermissions: Record<string, GroupPermissions> = {}
 ): Group {
+  /* You're in the group you just made — as its Owner. A group you
+     created but aren't a member of can't be acted as, can't be left,
+     and reads as someone else's. */
+  const self = CLOUD_USERS.find((u) => u.cloudId === CURRENT_CLOUD_ID);
   const group: Group = {
     id: makeGroupId(),
     name,
-    members: [],
+    members: self ? [{ ...self, role: "Owner" }] : [],
     policies: [],
     permissions: { ...permissions },
     projectPermissions: { ...projectPermissions },
   };
   GROUPS.push(group);
+  notifyGroups();
   return group;
 }
 
 export function deleteGroup(id: string) {
   const i = GROUPS.findIndex((g) => g.id === id);
   if (i !== -1) GROUPS.splice(i, 1);
+  notifyGroups();
 }
 
 export function renameGroup(id: string, name: string) {
   const group = GROUPS.find((g) => g.id === id);
   if (group) group.name = name;
+  notifyGroups();
 }
 
 export function addGroupMember(id: string, cloudId: string, role: GroupRole) {
@@ -190,18 +221,21 @@ export function addGroupMember(id: string, cloudId: string, role: GroupRole) {
   const user = CLOUD_USERS.find((u) => u.cloudId === cloudId);
   if (!group || !user || group.members.some((m) => m.cloudId === cloudId)) return;
   group.members.push({ ...user, role });
+  notifyGroups();
 }
 
 export function removeGroupMember(id: string, cloudId: string) {
   const group = GROUPS.find((g) => g.id === id);
   if (!group) return;
   group.members = group.members.filter((m) => m.cloudId !== cloudId);
+  notifyGroups();
 }
 
 export function setGroupMemberRole(id: string, cloudId: string, role: GroupRole) {
   const group = GROUPS.find((g) => g.id === id);
   const member = group?.members.find((m) => m.cloudId === cloudId);
   if (member) member.role = role;
+  notifyGroups();
 }
 
 export function saveGroupPermissions(id: string, permissions: GroupPermissions) {
@@ -223,6 +257,7 @@ export function addGroupPolicy(groupId: string, policy: Omit<PermissionPolicy, "
   if (!group) return;
   const created: PermissionPolicy = { ...policy, id: makePolicyId() };
   group.policies.push(created);
+  notifyGroups();
   return created;
 }
 
@@ -230,11 +265,13 @@ export function removeGroupPolicy(groupId: string, policyId: string) {
   const group = GROUPS.find((g) => g.id === groupId);
   if (!group) return;
   group.policies = group.policies.filter((p) => p.id !== policyId);
+  notifyGroups();
 }
 
 export function updateGroupPolicy(groupId: string, policyId: string, roleIds: string[]) {
   const policy = GROUPS.find((g) => g.id === groupId)?.policies.find((p) => p.id === policyId);
   if (policy) policy.roleIds = [...roleIds];
+  notifyGroups();
 }
 
 // What the Groups list shows in one column: how many policies a group
@@ -252,6 +289,14 @@ export function countGroupPolicies(group: Group): number {
  * ------------------------------------------------------------------ */
 
 export const CURRENT_CLOUD_ID = "CLD-10235";
+
+/* The groups you can act as — the ones you were actually invited to
+   and joined. You can't borrow a group you don't belong to, so this
+   is what the Profile switcher offers, and it grows the moment an
+   invite is accepted. */
+export function groupsForUser(cloudId: string = CURRENT_CLOUD_ID): Group[] {
+  return GROUPS.filter((g) => g.members.some((m) => m.cloudId === cloudId));
+}
 
 export interface GroupInvite {
   id: string;

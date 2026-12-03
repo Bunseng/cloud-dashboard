@@ -78,6 +78,7 @@ import {
   VPS_SUBSCRIPTION_STATS,
   VpsInstanceDetailPage,
 } from "../pages/vps/VpsInstanceDetailPage";
+import { VPS_SEEDED_INSTANCE_COUNT } from "../pages/vps/vpsInstances";
 import { VpsMonitoringPage } from "../pages/vps/VpsMonitoringPage";
 import { VpsSnapshotsPage } from "../pages/vps/VpsSnapshotsPage";
 import { VpsSshKeysPage } from "../pages/vps/VpsSshKeysPage";
@@ -91,14 +92,11 @@ import {
   type VpsCreateResult,
 } from "../pages/vps/CreateVpsPage";
 
-/* Subscription 3 is the one VPS subscription whose server hasn't been
-   provisioned yet — visiting it shows CreateVpsPage (same idea as Run
-   App's empty Stack List prompting "Create Stack") instead of a
-   ready-made instance, until you actually create one. Any subscription
-   added later via "New Subscription" starts the same way — unprovisioned
+/* Every seeded subscription has a server behind it. A subscription
+   added later via "New Subscription" doesn't — it shows CreateVpsPage
+   (same idea as Run App's empty Stack List prompting "Create Stack")
    until its own Create VPS form is filled in. */
-const UNPROVISIONED_VPS_INSTANCE = "VPS Instance 3";
-const BASE_VPS_SUBSCRIPTION_COUNT = 3;
+const BASE_VPS_SUBSCRIPTION_COUNT = VPS_SEEDED_INSTANCE_COUNT;
 
 import { GroupsListPage } from "../pages/groups/GroupsListPage";
 import { GroupDetailPage } from "../pages/groups/GroupDetailPage";
@@ -749,6 +747,28 @@ function VpsRoute() {
             footerLabel="View Server"
             planName="Standard"
             stats={VPS_SUBSCRIPTION_STATS}
+            /* A VPS is a whole machine, so the two things that decide
+               what it's good for — which operating system it boots and
+               which plan's resources it holds — belong on the card, not
+               a click away on its own page. */
+            getStats={(n) => {
+              const name = `VPS Instance ${n}`;
+              const built = VPS_PROVISIONED[name];
+              const seeded = VPS_INSTANCES[name];
+              if (!built && !seeded) return undefined;
+              const plan = built ? tierNameFor("vps", built.tierId) : "Standard";
+              const price = SERVICE_PRICING.vps.find((t) => t.name === plan)?.priceKHR ?? 80000;
+              const specs = built?.specs ?? seeded?.resource;
+              return [
+                ["Status", "Active", "text-emerald-600 dark:text-emerald-400"],
+                ["Operating System", built?.os ?? seeded?.os ?? "—"],
+                ["Plan", plan],
+                ["Price", `${price.toLocaleString()} KHR/mo`],
+                ["vCPU", specs?.cpu ?? "—"],
+                ["RAM", specs?.memory ?? "—"],
+                ["Storage", specs?.storage ?? "—"],
+              ];
+            }}
             getSubscriptionName={(n) => {
               const name = `VPS Instance ${n}`;
               return VPS_PROVISIONED[name]?.hostname ?? VPS_INSTANCES[name]?.hostname ?? "No VPS Instance";
@@ -796,8 +816,7 @@ function VpsInstanceRoute() {
 
   const instanceNumber = Number(decodedName.replace("VPS Instance ", ""));
   const isUnprovisionedByDefault =
-    decodedName === UNPROVISIONED_VPS_INSTANCE ||
-    (Number.isFinite(instanceNumber) && instanceNumber > BASE_VPS_SUBSCRIPTION_COUNT);
+    Number.isFinite(instanceNumber) && instanceNumber > BASE_VPS_SUBSCRIPTION_COUNT;
 
   if (isUnprovisionedByDefault && !provisioned) {
     if (creating) {

@@ -55,6 +55,7 @@ import {
   regenerateGlobalApiKey,
   removeApiToken,
   rollApiToken,
+  makeTokenPolicyId,
   TOKEN_EXPIRY_PRESETS,
   type ApiToken,
   type ApiTokenScope,
@@ -64,14 +65,13 @@ import {
   type TokenExpiryPreset,
   type TokenIpFilter,
 } from "../data/apiTokens";
+import { type PermissionPolicy } from "../data/groups";
 import {
-  DEFAULT_PERMISSIONS,
-  PERMISSION_LEVELS,
-  PERMISSION_RESOURCES,
-  type GroupPermissions,
-  type PermissionLevel,
-  type PermissionResourceKey,
-} from "../data/groups";
+  CreatePolicyCard,
+  PolicyRow,
+  policyAppliesToLabel,
+  policyScopeLabel,
+} from "./policies/PolicyEditor";
 
 /* ------------------------------------------------------------------ *
  * API Tokens — same split as Cloudflare: User API Tokens + the legacy
@@ -82,17 +82,6 @@ import {
  * same `TokenTable`/dialogs below and the same underlying API_TOKENS
  * data, just filtered to their own scope.
  * ------------------------------------------------------------------ */
-
-// Same icon each resource already uses in the sidebar's own Feature
-// group, so a token's Permission Policy reads as "the same four
-// things" rather than inventing a second icon set.
-const PERMISSION_RESOURCE_ICONS: Record<PermissionResourceKey, typeof Box> = {
-  storage: Box,
-  runapp: Layers,
-  database: Database,
-  vps: Server,
-  billing: CreditCard,
-};
 
 // A default name so the field isn't blank on open — still just a
 // suggestion, freely editable or replaceable with the refresh button.
@@ -183,7 +172,8 @@ function CreateApiTokenView({
 }) {
   const [step, setStep] = useState<"edit" | "review">("edit");
   const [name, setName] = useState(() => generateTokenName());
-  const [permissions, setPermissions] = useState<GroupPermissions>({ ...DEFAULT_PERMISSIONS });
+  const [policies, setPolicies] = useState<PermissionPolicy[]>([]);
+  const [addingPolicy, setAddingPolicy] = useState(false);
   const [expiryPreset, setExpiryPreset] = useState<TokenExpiryPreset>("none");
   const [endDate, setEndDate] = useState("");
   const [ipMode, setIpMode] = useState<IpFilterMode>("allow");
@@ -193,7 +183,7 @@ function CreateApiTokenView({
   const expiry: TokenExpiry =
     expiryPreset === "custom" ? { preset: "custom", endDate } : { preset: expiryPreset };
   const ipFilter: TokenIpFilter = { mode: ipMode, addresses: ipAddresses.filter((a) => a.trim()) };
-  const grantedPermissions = PERMISSION_RESOURCES.filter((r) => permissions[r.key] !== "No Access");
+  const roleCount = policies.reduce((sum, p) => sum + p.roleIds.length, 0);
   const trimmedName = name.trim();
   const customIncomplete = expiryPreset === "custom" && !endDate;
   const valid = Boolean(trimmedName) && !customIncomplete;
@@ -201,7 +191,11 @@ function CreateApiTokenView({
   const jsonPayload = JSON.stringify(
     {
       name: trimmedName || "untitled-token",
-      policies: grantedPermissions.map((r) => ({ resource: r.key, permission: permissions[r.key] })),
+      policies: policies.map((p) => ({
+        scope: p.scope === "project" ? p.projectId : `${p.projectId}/${p.scope}`,
+        applies_to: p.appliesTo ?? "*",
+        roles: p.roleIds,
+      })),
       expires_on: expiry.preset === "none" ? null : expiry.preset === "custom" ? expiry.endDate : expiry.preset,
       condition: {
         request_ip: { [ipFilter.mode === "allow" ? "in" : "not_in"]: ipFilter.addresses },
@@ -215,8 +209,15 @@ function CreateApiTokenView({
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")}" {
   name = "${trimmedName || "untitled-token"}"
-${grantedPermissions
-    .map((r) => `  policy {\n    resource   = "${r.key}"\n    permission = "${permissions[r.key]}"\n  }`)
+${policies
+    .map(
+      (p) =>
+        `  policy {\n    scope      = "${
+          p.scope === "project" ? p.projectId : `${p.projectId}/${p.scope}`
+        }"\n    applies_to = "${p.appliesTo ?? "*"}"\n    roles      = [${p.roleIds
+          .map((r) => `"${r}"`)
+          .join(", ")}]\n  }`
+    )
     .join("\n")}
 ${expiry.preset !== "none" ? `  expires_on = "${expiry.preset === "custom" ? expiry.endDate : expiry.preset}"\n` : ""}${
     ipFilter.addresses.length > 0
@@ -278,63 +279,78 @@ ${expiry.preset !== "none" ? `  expires_on = "${expiry.preset === "custom" ? exp
             />
           </Card>
 
+          {/* The same policy editor a group uses. A token grants access
+              the way a group does — in this scope, on these resources,
+              these roles — so saying it a second, different way would
+              only invite the two to drift apart. */}
           <Card>
             <div className="flex items-center justify-between gap-2">
               <CardTitle>Permission Policy</CardTitle>
               <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-semibold text-[#1C75BC] dark:bg-zinc-900 dark:text-[#6FA8D8]">
-                {grantedPermissions.length} of {PERMISSION_RESOURCES.length} granted
+                {policies.length} polic{policies.length === 1 ? "y" : "ies"} · {roleCount} role
+                {roleCount === 1 ? "" : "s"}
               </span>
             </div>
-            <div className="mt-3 divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-              {PERMISSION_RESOURCES.map((resource) => {
-                const ResourceIcon = PERMISSION_RESOURCE_ICONS[resource.key];
-                const isGranted = permissions[resource.key] !== "No Access";
-                return (
-                  <div
-                    key={resource.key}
-                    className="flex items-center justify-between gap-4 px-3 py-2.5"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className={
-                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg " +
-                          (isGranted
-                            ? "bg-[#EFF6FF] text-[#1C75BC] dark:bg-zinc-800 dark:text-[#6FA8D8]"
-                            : "bg-zinc-100 text-zinc-400 dark:bg-zinc-900 dark:text-zinc-600")
-                        }
-                      >
-                        <ResourceIcon className="h-4 w-4" />
+
+            {addingPolicy ? (
+              <div className="mt-3">
+                <CreatePolicyCard
+                  subjectName={trimmedName || "this token"}
+                  onCancel={() => setAddingPolicy(false)}
+                  onCreate={(policy) => {
+                    setPolicies((prev) => [...prev, { ...policy, id: makeTokenPolicyId() }]);
+                    setAddingPolicy(false);
+                  }}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="mt-3 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
+                  {policies.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+                      <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg border border-dashed border-amber-300 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/30">
+                        <ShieldCheck className="h-5 w-5 text-amber-500" />
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                          {resource.label}
-                        </p>
-                        <p className="truncate text-[13px] text-zinc-500 dark:text-zinc-400">
-                          {resource.description}
-                        </p>
-                      </div>
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        No permission policies
+                      </p>
+                      {/* A token with no policy isn't broken, it's
+                          useless — worth saying before it's created. */}
+                      <p className="mt-1 max-w-xs text-[13px] leading-snug text-zinc-500 dark:text-zinc-400">
+                        A token with none can authenticate but reach nothing. Add one to say what
+                        it may do.
+                      </p>
                     </div>
-                    <Select
-                      value={permissions[resource.key]}
-                      onValueChange={(v) =>
-                        setPermissions((prev) => ({ ...prev, [resource.key]: v as PermissionLevel }))
-                      }
-                    >
-                      <SelectTrigger className="h-9 w-[150px] shrink-0 text-[13px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PERMISSION_LEVELS.map((level) => (
-                          <SelectItem key={level} value={level}>
-                            {level}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                );
-              })}
-            </div>
+                  ) : (
+                    <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                      {policies.map((policy) => (
+                        <PolicyRow
+                          key={policy.id}
+                          policy={policy}
+                          onSaveRoles={(roleIds) =>
+                            setPolicies((prev) =>
+                              prev.map((p) => (p.id === policy.id ? { ...p, roleIds } : p))
+                            )
+                          }
+                          onDelete={() =>
+                            setPolicies((prev) => prev.filter((p) => p.id !== policy.id))
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <Button
+                  variant="outline"
+                  onClick={() => setAddingPolicy(true)}
+                  className="mt-3 h-9 gap-1.5 text-sm"
+                >
+                  <Plus className="h-4 w-4" animateOnHover animateOnTap />
+                  Add a policy
+                </Button>
+              </>
+            )}
           </Card>
 
           <Card>
@@ -453,11 +469,20 @@ ${expiry.preset !== "none" ? `  expires_on = "${expiry.preset === "custom" ? exp
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
                         Permissions
                       </p>
-                      <p className="text-sm text-zinc-900 dark:text-zinc-100">
-                        {grantedPermissions.length === 0
-                          ? "No access granted"
-                          : grantedPermissions.map((r) => `${r.label} (${permissions[r.key]})`).join(", ")}
-                      </p>
+                      {policies.length === 0 ? (
+                        <p className="text-sm text-zinc-900 dark:text-zinc-100">
+                          No access granted
+                        </p>
+                      ) : (
+                        <ul className="space-y-1">
+                          {policies.map((p) => (
+                            <li key={p.id} className="text-sm text-zinc-900 dark:text-zinc-100">
+                              {policyScopeLabel(p)} · {policyAppliesToLabel(p)} ·{" "}
+                              {p.roleIds.length} role{p.roleIds.length === 1 ? "" : "s"}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-start gap-3 py-2.5">
@@ -505,7 +530,7 @@ ${expiry.preset !== "none" ? `  expires_on = "${expiry.preset === "custom" ? exp
             </Button>
             <Button
               variant="brand"
-              onClick={() => onCreate({ name: trimmedName, permissions, expiry, ipFilter })}
+              onClick={() => onCreate({ name: trimmedName, policies, expiry, ipFilter })}
               className="h-9 text-sm"
             >
               Create Token
@@ -649,7 +674,10 @@ function TokenTable({
               </TableHeader>
               <TableBody>
                 {rows.map((t) => {
-                  const granted = PERMISSION_RESOURCES.filter((r) => t.permissions[r.key] !== "No Access");
+                  const grantLine =
+                    t.policies.length === 0
+                      ? "No access granted"
+                      : t.policies.map((p) => policyScopeLabel(p)).join(", ");
                   return (
                     <TableRow key={t.id}>
                       <TableCell>
@@ -660,9 +688,7 @@ function TokenTable({
                           <div className="min-w-0">
                             <p className="font-medium text-zinc-900 dark:text-zinc-50">{t.name}</p>
                             <p className="truncate text-[12px] text-zinc-500 dark:text-zinc-400">
-                              {granted.length === 0
-                                ? "No access granted"
-                                : `${granted.map((r) => r.label).join(", ")}`}
+                              {grantLine}
                               {t.ipFilter.addresses.length > 0 && (
                                 <span className="ml-1.5 inline-flex items-center gap-1 text-zinc-400 dark:text-zinc-500">
                                   <ShieldCheck className="h-3 w-3" /> IP restricted

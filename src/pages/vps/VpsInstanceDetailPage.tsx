@@ -71,7 +71,6 @@ export { VPS_INSTANCES, sshCommandFor } from "./vpsInstances";
 import { makeVpsInstance, osUser, VPS_INSTANCES } from "./vpsInstances";
 import {
   assignVpsIpAddress,
-  clearVpsPendingRestart,
   ensureVpsIp,
   EXTRA_IP_PRICE_KHR,
   VPS_IP_ADDRESSES,
@@ -162,8 +161,8 @@ function IpPickerDialog({
           <DialogTitle>{replacing ? `Replace ${target}` : "Attach an IP address"}</DialogTitle>
           <DialogDescription>
             {replacing
-              ? `Pick the address this server should answer on instead. ${target} goes back to VPS → IP Address unattached — still yours, and still billed if you bought it — so you can put it on another server or bring it back here. Saving doesn't restart anything; the server picks up the change on its next restart.`
-              : "Pick an address from your account — the free one or any you've bought. Saving doesn't restart anything; the server starts answering on it after its next restart."}
+              ? `Pick the address this server should answer on instead. ${target} goes back to VPS → IP Address unattached — still yours, and still billed if you bought it — so you can put it on another server or bring it back here. You'll be asked to confirm, and the server restarts then so it comes up on the new address.`
+              : "Pick an address from your account — the free one or any you've bought. You'll be asked to confirm, and the server restarts then so it comes up on it."}
           </DialogDescription>
         </DialogHeader>
 
@@ -230,14 +229,14 @@ function IpPickerDialog({
           </div>
         )}
 
-        {/* Said once here and again on the confirm — and both say the
-            same thing: the restart is owed, not performed. */}
+        {/* Said once here and again on the confirm, both the same
+            way: confirming is what restarts it. */}
         {picked && (
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <p className="text-[12.5px] leading-relaxed text-amber-800 dark:text-amber-300">
-              {onServer} will need a restart before it answers on this address. Nothing restarts
-              now — you choose when, and connections drop then rather than today.
+              {onServer} restarts to come up on this address — you&apos;ll confirm first, and
+              connections drop then.
             </p>
           </div>
         )}
@@ -319,8 +318,6 @@ function PublicNetworkPanel({
     );
   }, [instanceName, publicIp, version]);
 
-  const pendingRestart = VPS_INSTANCES[instanceName]?.network.pendingRestart;
-
   /* Anything owned that isn't already the address some server answers
      on — including the free one once it's been swapped off a server. */
   const candidates = VPS_IP_ADDRESSES.filter((ip) => !ip.primary && ip.id !== row?.id);
@@ -380,33 +377,6 @@ function PublicNetworkPanel({
           </div>
         )}
 
-        {/* The address on this page is already the new one; the running
-            machine isn't. Saying which is which is the whole point. */}
-        {pendingRestart && (
-          <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-medium text-amber-900 dark:text-amber-200">
-                Restart required
-              </p>
-              <p className="mt-0.5 text-[12.5px] leading-relaxed text-amber-800 dark:text-amber-300">
-                The server reads its address at boot, so it&apos;s still answering on the one it
-                started with. Restart it to pick up {row ? row.address : "the change"}.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              onClick={() => {
-                clearVpsPendingRestart(instanceName);
-                onRestart();
-              }}
-              className="h-8 shrink-0 gap-1.5 px-3 text-xs"
-            >
-              <RotateCw className="h-3.5 w-3.5" animateOnHover animateOnTap />
-              Restart now
-            </Button>
-          </div>
-        )}
       </div>
 
       <IpPickerDialog
@@ -418,7 +388,9 @@ function PublicNetworkPanel({
         // Picking an address doesn't apply it — changing the address a
         // live server answers on drops every connection to it, so it
         // gets the same confirm as anything else that interrupts
-        // service, not a single click behind a dropdown.
+        // service, not a single click behind a dropdown. That confirm
+        // is the only ask: saying yes restarts the server there and
+        // then.
         onPick={(id) => {
           setPicking(false);
           setConfirmMove(VPS_IP_ADDRESSES.find((ip) => ip.id === id) ?? null);
@@ -445,9 +417,9 @@ function PublicNetworkPanel({
           const old = row
             ? `${row.address} goes back to VPS → IP Address unattached — still yours, and still billed if you bought it. `
             : "";
-          return `${from}${old}${instanceName} will need a restart before it answers on ${confirmMove.address} — nothing restarts now, so you pick the moment connections drop.`;
+          return `${from}${old}${instanceName} restarts now so it comes up on ${confirmMove.address} — open connections to it will drop.`;
         })()}
-        confirmLabel={row ? "Replace address" : "Attach address"}
+        confirmLabel={row ? "Replace & restart" : "Attach & restart"}
         onConfirm={() => {
           // Attaching and replacing are the same move when a server can
           // only hold one: whatever was there steps aside either way.
@@ -455,6 +427,12 @@ function PublicNetworkPanel({
             assignVpsIpAddress(confirmMove.id, instanceName);
             setVersion((v) => v + 1);
             onChanged();
+            /* A server only answers on its new address after a boot,
+               so the restart isn't a separate decision to make later —
+               it's what finishing this one means. Asking twice for one
+               intent is how a page ends up with a banner nobody acts
+               on. */
+            onRestart();
           }
           setConfirmMove(null);
         }}
@@ -930,10 +908,6 @@ export function VpsInstanceDetailPage({
                       // so a restart means one thing on this page.
                       setRunning(false);
                       window.setTimeout(() => setRunning(true), 900);
-                      setD((prev) => ({
-                        ...prev,
-                        network: { ...prev.network, pendingRestart: false },
-                      }));
                     }}
                   />
                 </div>

@@ -221,7 +221,7 @@ export function ProfilePage() {
               onSave={handleSave}
             />
           ) : tab === "access" ? (
-            <ProfileAccessTab />
+            <ProfileAccessTab selfName={name} />
           ) : tab === "security" ? (
             <SecurityOverviewTab
               allVerified={allVerified}

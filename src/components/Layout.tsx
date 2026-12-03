@@ -157,6 +157,7 @@ export function Layout({
           onOpenPayment={() => navigate("/payment")}
           onOpenTopUp={() => navigate("/topup")}
           onOpenProfile={() => navigate("/profile")}
+          onOpenGroups={() => navigate("/groups")}
           onOpenMedia={() => navigate("/media")}
           onLogOut={() => navigate("/logout")}
         />

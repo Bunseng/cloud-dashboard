@@ -7,13 +7,17 @@ import { PERMISSION_ROLE_GROUPS } from "./permissionRoles";
  *
  * A policy says what may be done; this turns that into which sidebar
  * rows exist at all. The rule is the obvious one: a service appears
- * only if some policy on the active project grants a role on it. A
+ * only if some policy in scope grants a role on it. A
  * policy scoped to one service grants that service; a policy scoped to
  * the whole project grants whatever its roles cover — "Administrator"
  * covers everything, "Storage Read" covers Storage and nothing else.
  *
- * Access is per project, so the same group can show four services on
- * one project and one on the next. Switching project re-derives it.
+ * Pass a project id to ask what the group reaches *there*; pass null
+ * to ask what it reaches at all, pooling every project it holds a
+ * policy on. The second question is the one the sidebar asks, because
+ * acting as a group takes the project switcher away — you get the
+ * group's access, not the access it happens to have somewhere you
+ * last clicked.
  * ------------------------------------------------------------------ */
 
 /** The account-level rows under "Manage", gated the same way. */
@@ -59,7 +63,7 @@ for (const group of PERMISSION_ROLE_GROUPS) {
   for (const role of group.roles) ROLE_FEATURE.set(role.id, feature);
 }
 
-export function groupAccessFor(group: Group, projectId: string | null): GroupAccess {
+export function groupAccessFor(group: Group, projectId: string | null = null): GroupAccess {
   const features = new Set<FeatureId>();
   // Your own membership is never hidden: Group Members is where you'd
   // go to see which groups you're in and what they grant, so taking it
@@ -67,7 +71,8 @@ export function groupAccessFor(group: Group, projectId: string | null): GroupAcc
   const manage = new Set<ManageId>(["groups"]);
 
   for (const policy of group.policies) {
-    if (policy.projectId !== projectId) continue;
+    // null asks across every project the group holds a policy on.
+    if (projectId !== null && policy.projectId !== projectId) continue;
     // A policy with no roles grants nothing — it's an unfinished row,
     // not a blank cheque.
     if (policy.roleIds.length === 0) continue;

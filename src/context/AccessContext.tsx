@@ -1,22 +1,26 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
-import { GROUPS, type Group } from "../data/groups";
+import { groupsForUser, groupsSnapshot, subscribeGroups, type Group } from "../data/groups";
 import { groupAccessFor, type GroupAccess, type ManageId } from "../data/groupAccess";
 import type { FeatureId } from "../data/nav";
-import { useProject } from "./ProjectContext";
 
 /* ------------------------------------------------------------------ *
  * Whose access the app is being shown through.
  *
- * By default you're the account owner and everything is on screen. Pick
- * a Group instead and the app renders as one of its members would see
- * it: only the services that group's policies grant on the active
- * project. It's the same switch as the Project one beside it — change
- * what you're looking at, and the sidebar follows.
+ * By default you're yourself and everything is on screen. Pick one of
+ * your groups instead and the app renders as that group's member sees
+ * it: only the services its policies grant. The switch lives on
+ * Profile → Access, where the reasons are shown beside it.
  *
- * Derived from the live GROUPS array and the active project, so editing
- * a policy or switching project re-filters the nav immediately rather
- * than needing its own copy of the rules.
+ * Derived from the live GROUPS array, so editing a policy re-filters
+ * the nav immediately rather than needing its own copy of the rules.
  * ------------------------------------------------------------------ */
 
 interface AccessContextValue {
@@ -53,14 +57,28 @@ const PAGE_MANAGE: Record<string, ManageId> = {
 };
 
 export function AccessProvider({ children }: { children: ReactNode }) {
-  const { activeProjectId } = useProject();
   const [viewAsGroupId, setViewAsGroupId] = useState<string | null>(null);
 
-  const viewAsGroup = GROUPS.find((g) => g.id === viewAsGroupId) ?? null;
+  /* Only the groups you actually belong to. GROUPS is a plain array
+     React can't watch, so this subscribes to its version counter —
+     accept an invite on the Invites tab and the group is switchable
+     immediately, rather than after some unrelated re-render. */
+  const groupsVersion = useSyncExternalStore(subscribeGroups, groupsSnapshot);
+  // The version counter IS the dependency: groupsForUser() reads a
+  // mutable array the linter can't see.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const groups = useMemo(() => groupsForUser(), [groupsVersion]);
+  const viewAsGroup = groups.find((g) => g.id === viewAsGroupId) ?? null;
 
+  /* Across every project the group holds a policy on — acting as a
+     group hides the project switcher, so "what does this group let me
+     do" is the only question left to ask. */
   const access = useMemo(
-    () => (viewAsGroup ? groupAccessFor(viewAsGroup, activeProjectId) : null),
-    [viewAsGroup, activeProjectId]
+    () => (viewAsGroup ? groupAccessFor(viewAsGroup) : null),
+    // Editing a policy changes what the group reaches, so the version
+    // counter belongs here too — same reason as above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [viewAsGroup, groupsVersion]
   );
 
   const value = useMemo<AccessContextValue>(() => {
@@ -78,7 +96,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       return true;
     }
     return {
-      groups: GROUPS,
+      groups,
       viewAsGroupId,
       viewAsGroup,
       setViewAsGroupId,
@@ -87,7 +105,7 @@ export function AccessProvider({ children }: { children: ReactNode }) {
       allowsManage,
       allowsPage,
     };
-  }, [access, viewAsGroup, viewAsGroupId]);
+  }, [access, groups, viewAsGroup, viewAsGroupId]);
 
   return <AccessContext.Provider value={value}>{children}</AccessContext.Provider>;
 }

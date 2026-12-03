@@ -432,6 +432,7 @@ export function MultiSubscriptionView({
   footerLabel,
   planName = "Free",
   stats,
+  getStats,
   count = PLACEHOLDER_SUBSCRIPTION_COUNT,
   getSubscriptionName,
   getSubscriptionTags,
@@ -447,6 +448,11 @@ export function MultiSubscriptionView({
   footerLabel?: ReactNode;
   planName?: string;
   stats?: PlanStat[];
+  /* Per-card stats, for lists whose subscriptions aren't all alike —
+     VPS servers run different operating systems and can be scaled past
+     their plan, so one shared array would describe a fleet that
+     doesn't exist. Falls back to `stats`. */
+  getStats?: (index: number) => PlanStat[] | undefined;
   // Lets a feature grow its own subscription list (e.g. VPS adding a
   // new server) instead of always showing the fixed placeholder count.
   count?: number;
@@ -503,7 +509,7 @@ export function MultiSubscriptionView({
             resourceLabel={resourceLabel}
             footerLabel={footerLabel}
             planName={planName}
-            stats={stats}
+            stats={getStats?.(i + 1) ?? stats}
             onSelect={
               onSelectSubscription
                 ? () => onSelectSubscription(i + 1)

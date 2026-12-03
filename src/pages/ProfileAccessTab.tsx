@@ -1,13 +1,5 @@
 import { ShieldCheck, Users } from "lucide-react";
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-
 import { useAccess } from "../context/AccessContext";
 import { useProject } from "../context/ProjectContext";
 import { groupAccessFor, type ManageId } from "../data/groupAccess";
@@ -21,10 +13,10 @@ import { findPermissionRole } from "../data/permissionRoles";
  *
  * The sidebar shows what you can reach. This shows the same thing
  * *and its reasons*: which identity you're using, which policies the
- * owner wrote for it on this project, which roles those policies
- * grant, and the services that fall out of them. Every list here is
- * derived from the same function the nav filters on, so the page and
- * the sidebar can't disagree.
+ * owner wrote for it, which roles those policies grant, and the
+ * services that fall out of them. Every list here is derived from the
+ * same function the nav filters on, so the page and the sidebar can't
+ * disagree.
  * ------------------------------------------------------------------ */
 
 const MANAGE_LABEL: Record<ManageId, string> = {
@@ -41,15 +33,19 @@ function scopeLabel(policy: PermissionPolicy) {
 
 const CARD = "rounded-xl border border-zinc-200 p-5 dark:border-zinc-800";
 
-export function ProfileAccessTab() {
-  const { groups, viewAsGroupId, viewAsGroup, setViewAsGroupId } = useAccess();
-  const { activeProject, activeProjectId } = useProject();
+/* `selfName` comes down from ProfilePage rather than being read from
+   DEFAULT_ACCOUNT here: this component is rendered *by* that module,
+   and importing back into it would close a cycle for one string. */
+export function ProfileAccessTab({ selfName }: { selfName: string }) {
+  const { groups, viewAsGroup } = useAccess();
+  const { projects } = useProject();
 
-  const projectName = activeProject?.name ?? "this project";
-  const access = viewAsGroup ? groupAccessFor(viewAsGroup, activeProjectId) : null;
-  const policies = viewAsGroup
-    ? viewAsGroup.policies.filter((p) => p.projectId === activeProjectId)
-    : [];
+  /* A group's access is the pool of everything its policies grant —
+     acting as one takes the project switcher away, so there's no
+     "current project" left to narrow it to. */
+  const access = viewAsGroup ? groupAccessFor(viewAsGroup) : null;
+  const policies = viewAsGroup ? viewAsGroup.policies : [];
+  const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? id;
 
   const availableFeatures = FEATURES.filter((f) => !access || access.features.includes(f.id));
   const withheld = FEATURES.filter((f) => access && !access.features.includes(f.id));
@@ -59,14 +55,15 @@ export function ProfileAccessTab() {
       <div>
         <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-50">Access</h2>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          What you can use on <span className="font-medium">{projectName}</span>, and where it
-          comes from.
+          What you can use as{" "}
+          <span className="font-medium">{viewAsGroup?.name ?? selfName}</span>, and
+          where it comes from.
         </p>
       </div>
 
-      {/* Identity. The same switch as the account menu — this page is
-          where you'd come to understand it, so it can be changed from
-          here too rather than sending you back to the avatar. */}
+      {/* Which identity is in use, and — below — everything that
+          follows from it. You can only be yourself or a group you were
+          invited to and joined. */}
       <div className={CARD}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -86,35 +83,33 @@ export function ProfileAccessTab() {
             </span>
             <div>
               <p className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
-                {viewAsGroup ? viewAsGroup.name : "Account owner"}
+                {viewAsGroup ? viewAsGroup.name : selfName}
               </p>
               <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
                 {viewAsGroup
                   ? `Using the access this group was granted · ${viewAsGroup.members.length} member${
                       viewAsGroup.members.length === 1 ? "" : "s"
                     }`
-                  : "Everything on the account, with nothing filtered"}
+                  : "Your own account — everything, with nothing filtered"}
               </p>
             </div>
           </div>
 
-          <Select
-            value={viewAsGroupId ?? "owner"}
-            onValueChange={(v) => setViewAsGroupId(v === "owner" ? null : v)}
-          >
-            <SelectTrigger className="h-9 w-[200px] text-[13px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="owner">Account owner</SelectItem>
-              {groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  {g.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* Switched from the account menu, not here: that control is
+              reachable from every screen, and this page would be a
+              strange place to have to navigate to in order to get your
+              own access back. */}
+          <p className="text-[12px] text-zinc-400 dark:text-zinc-500">
+            Change this from the account menu, top right.
+          </p>
         </div>
+
+        {groups.length === 0 && (
+          <p className="mt-3 border-t border-zinc-100 pt-3 text-[12px] text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
+            You&apos;re not in any group yet. Accept an invite under Group Members → Invites and
+            it will appear in the account menu.
+          </p>
+        )}
       </div>
 
       {/* What's usable. As the owner this is every service, so it reads
@@ -123,14 +118,13 @@ export function ProfileAccessTab() {
         <p className="text-sm font-bold text-zinc-900 dark:text-zinc-50">Features you can use</p>
         <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
           {viewAsGroup
-            ? "Only these appear in the sidebar. The rest aren't granted here."
-            : "You own this account, so every service is available."}
+            ? "Only these appear in the sidebar. The rest aren't granted to this group."
+            : "This is your own account, so every service is available."}
         </p>
 
         {availableFeatures.length === 0 ? (
           <p className="mt-4 rounded-lg border border-dashed border-zinc-200 px-4 py-6 text-center text-[13px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-            No services on {projectName}. This group&apos;s policies don&apos;t reach any of
-            them.
+            Nothing yet — this group&apos;s policies don&apos;t reach any service.
           </p>
         ) : (
           <ul className="mt-4 grid gap-2.5 sm:grid-cols-2">
@@ -159,7 +153,7 @@ export function ProfileAccessTab() {
             hidden" and "something is broken". */}
         {withheld.length > 0 && (
           <p className="mt-3 text-[12px] text-zinc-400 dark:text-zinc-500">
-            Not granted here: {withheld.map((f) => f.navLabel).join(", ")}.
+            Not granted: {withheld.map((f) => f.navLabel).join(", ")}.
           </p>
         )}
 
@@ -175,7 +169,7 @@ export function ProfileAccessTab() {
       {viewAsGroup && (
         <div className={CARD}>
           <p className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
-            Policies on {projectName}
+            Policies granted to {viewAsGroup.name}
           </p>
           <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
             Written by the account owner under Group Members → {viewAsGroup.name} → Permission
@@ -184,7 +178,7 @@ export function ProfileAccessTab() {
 
           {policies.length === 0 ? (
             <p className="mt-4 rounded-lg border border-dashed border-zinc-200 px-4 py-6 text-center text-[13px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-              This group has no policies on {projectName}, so it reaches nothing here.
+              This group has no policies yet, so it reaches nothing.
             </p>
           ) : (
             <ul className="mt-4 space-y-3">
@@ -194,7 +188,7 @@ export function ProfileAccessTab() {
                   className="rounded-lg border border-zinc-200 px-4 py-3 dark:border-zinc-800"
                 >
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                    Scope
+                    {projectName(policy.projectId)}
                   </p>
                   <p className="mt-0.5 text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
                     {scopeLabel(policy)}
