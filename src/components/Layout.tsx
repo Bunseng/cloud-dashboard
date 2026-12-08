@@ -93,6 +93,8 @@ export function Layout({
     breadcrumb = ["Home", "VPS", "Snapshots"];
   } else if (page === "vps" && segs[1] === "ssh-keys") {
     breadcrumb = ["Home", "VPS", "SSH Keys"];
+  } else if (page === "vps" && segs[1] === "card-samples") {
+    breadcrumb = ["Home", "VPS", "Card samples"];
   } else if (page === "vps" && segs[1] === "ip-addresses") {
     breadcrumb = ["Home", "VPS", "IP Address"];
   } else if (page === "vps" && segs[2] === "monitoring") {

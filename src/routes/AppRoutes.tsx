@@ -75,10 +75,11 @@ import { useDatabaseBackup } from "../pages/database/DatabaseBackupContext";
 
 import {
   VPS_INSTANCES,
-  VPS_SUBSCRIPTION_STATS,
   VpsInstanceDetailPage,
 } from "../pages/vps/VpsInstanceDetailPage";
 import { VPS_SEEDED_INSTANCE_COUNT } from "../pages/vps/vpsInstances";
+import { VpsSubscriptionList } from "../pages/vps/VpsSubscriptionCards";
+import { VpsCardSamplesPage } from "../pages/vps/VpsCardSamples";
 import { VpsMonitoringPage } from "../pages/vps/VpsMonitoringPage";
 import { VpsSnapshotsPage } from "../pages/vps/VpsSnapshotsPage";
 import { VpsSshKeysPage } from "../pages/vps/VpsSshKeysPage";
@@ -91,6 +92,10 @@ import {
   VPS_SUBSCRIPTION_COUNT,
   type VpsCreateResult,
 } from "../pages/vps/CreateVpsPage";
+
+/* Canned "days left" per card — fixture data like the renewal date
+   itself, not counted from today, so it doesn't drift negative. */
+const VPS_DAYS_LEFT_CYCLE = [18, 8, 25, 12, 30];
 
 /* Every seeded subscription has a server behind it. A subscription
    added later via "New Subscription" doesn't — it shows CreateVpsPage
@@ -741,48 +746,32 @@ function VpsRoute() {
             onAction={() => subscribeNavigate("/subscribe/vps/standard")}
           />
         ) : (
-          <MultiSubscriptionView
-            resourceLabel="VPS"
-            count={subscriptionCount}
-            description={`${subscriptionCount} active — each subscription is one full root-access server.`}
-            footerLabel="View Server"
-            planName="Standard"
-            stats={VPS_SUBSCRIPTION_STATS}
-            /* A VPS is a whole machine, so the two things that decide
-               what it's good for — which operating system it boots and
-               which plan's resources it holds — belong on the card, not
-               a click away on its own page. */
-            getStats={(n) => {
+          <VpsSubscriptionList
+            cards={Array.from({ length: subscriptionCount }, (_, i) => {
+              const n = i + 1;
               const name = `VPS Instance ${n}`;
               const built = VPS_PROVISIONED[name];
               const seeded = VPS_INSTANCES[name];
-              if (!built && !seeded) return undefined;
               const plan = built ? tierNameFor("vps", built.tierId) : "Standard";
-              const price = SERVICE_PRICING.vps.find((t) => t.name === plan)?.priceKHR ?? 80000;
               const specs = built?.specs ?? seeded?.resource;
-              return [
-                ["Status", "Active", "text-emerald-600 dark:text-emerald-400"],
-                ["Operating System", built?.os ?? seeded?.os ?? "—"],
-                ["Plan", plan],
-                ["Price", `${price.toLocaleString()} KHR/mo`],
-                ["vCPU", specs?.cpu ?? "—"],
-                ["RAM", specs?.memory ?? "—"],
-                ["Storage", specs?.storage ?? "—"],
-              ];
-            }}
-            getSubscriptionName={(n) => {
-              const name = `VPS Instance ${n}`;
-              return VPS_PROVISIONED[name]?.hostname ?? VPS_INSTANCES[name]?.hostname ?? "No VPS Instance";
-            }}
-            onSelectSubscription={(n: number) =>
-              navigate(`/vps/${encodeURIComponent(`VPS Instance ${n}`)}`)
-            }
+              return {
+                instanceName: name,
+                index: n,
+                hostname: built?.hostname ?? seeded?.hostname ?? "Not set up yet",
+                os: built?.os ?? seeded?.os ?? "No operating system",
+                region: built?.region ?? seeded?.region,
+                planName: plan,
+                priceKHR: SERVICE_PRICING.vps.find((t) => t.name === plan)?.priceKHR ?? 80000,
+                cpu: specs?.cpu ?? "—",
+                memory: specs?.memory ?? "—",
+                storage: specs?.storage ?? "—",
+                provisioned: Boolean(built ?? seeded),
+                renewsOn: "Aug 2, 2026",
+                daysLeft: VPS_DAYS_LEFT_CYCLE[i % VPS_DAYS_LEFT_CYCLE.length],
+              };
+            })}
+            onOpen={(n: number) => navigate(`/vps/${encodeURIComponent(`VPS Instance ${n}`)}`)}
             onNewSubscription={() => subscribeNavigate("/subscribe/vps/standard")}
-            onUpgrade={(n: number) =>
-              navigate(
-                `/subscribe/vps/standard?upgrade=1&instance=${encodeURIComponent(`VPS Instance ${n}`)}`
-              )
-            }
             getScheduledUpgrade={(n: number) => getSchedule(`vps:VPS Instance ${n}`)}
             onCancelSchedule={(n: number) => cancelSchedule(`vps:VPS Instance ${n}`)}
           />
@@ -978,6 +967,7 @@ export default function DashboardPage() {
             otherwise "ssh-keys" would be read as an instance name. */}
         <Route path="/vps/ssh-keys" element={<VpsSshKeysPage />} />
         <Route path="/vps/ip-addresses" element={<VpsIpAddressesRoute />} />
+        <Route path="/vps/card-samples" element={<VpsCardSamplesPage />} />
         {/* Layout comparison for the VPS subscribe flow — not linked
             from the nav; it's a design sample, not a product page. */}
         <Route path="/vps/:instanceName" element={<VpsInstanceRoute />} />
