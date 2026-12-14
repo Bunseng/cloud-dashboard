@@ -4,11 +4,13 @@ import {
   ArrowLeftRight,
   Check,
   Clock,
+  Eye,
   Globe,
   Info,
   Lock,
   Maximize2,
   RefreshCw,
+  TriangleAlert,
   Wrench,
 } from "lucide-react";
 
@@ -481,6 +483,204 @@ function PrivateNetworkPanel({ privateIp }: { privateIp: string }) {
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * Root password — shown exactly once.
+ *
+ * A real provider generates this at build time, hands it over on the
+ * first look, and keeps no copy. So the panel has three states, and
+ * they're one-way: never revealed → revealed right now → spent. Once
+ * it's spent there is nothing left to show, and the only way back to a
+ * password is a rebuild, which wipes the disk. That cost is stated
+ * before the reveal, not after it, because after it is too late.
+ * ------------------------------------------------------------------ */
+
+// Module-level so the "once" survives a tab switch or a trip to another
+// page and back — component state would quietly hand out a second look.
+const ROOT_PASSWORDS = new Map<string, string>();
+const ROOT_PASSWORD_SPENT = new Set<string>();
+
+function rootPasswordFor(instanceName: string) {
+  let pw = ROOT_PASSWORDS.get(instanceName);
+  if (!pw) {
+    // Sample value only — a real backend generates this at provision
+    // time and never sends it twice.
+    const alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*";
+    pw = Array.from(
+      { length: 20 },
+      () => alphabet[Math.floor(Math.random() * alphabet.length)]
+    ).join("");
+    ROOT_PASSWORDS.set(instanceName, pw);
+  }
+  return pw;
+}
+
+function RootPasswordPanel({
+  instanceName,
+  running,
+  onRebuild,
+}: {
+  instanceName: string;
+  running: boolean;
+  onRebuild: () => void;
+}) {
+  const [spent, setSpent] = useState(() => ROOT_PASSWORD_SPENT.has(instanceName));
+  const [confirming, setConfirming] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
+
+  function reveal() {
+    // Let the confirm finish closing before the password dialog opens —
+    // overlapping the two crossfades two sheets over each other.
+    setConfirming(false);
+    const pw = rootPasswordFor(instanceName);
+    window.setTimeout(() => setShown(pw), 180);
+  }
+
+  function dismiss() {
+    // Closing the panel is what spends it — the password is gone from
+    // the screen and there is no second request that brings it back.
+    ROOT_PASSWORD_SPENT.add(instanceName);
+    ROOT_PASSWORDS.delete(instanceName);
+    setShown(null);
+    setSpent(true);
+  }
+
+  return (
+    <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
+            Root password
+          </p>
+          <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
+            Generated when this server was built, for the{" "}
+            <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+              root
+            </code>{" "}
+            login. Shown once and never stored — not even by us.
+          </p>
+        </div>
+        {!spent && (
+          <Button
+            variant="outline"
+            disabled={!running || shown != null}
+            onClick={() => setConfirming(true)}
+            className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Reveal once
+          </Button>
+        )}
+      </div>
+
+      {/* --- Not revealed yet ------------------------------------- */}
+      {!spent && (
+        <div className="mt-3 flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-zinc-800">
+          <Lock className="h-4 w-4 shrink-0 text-zinc-400" />
+          <p className="min-w-0 flex-1 font-mono text-[13px] tracking-[0.18em] text-zinc-400 dark:text-zinc-500">
+            ••••••••••••••••••••
+          </p>
+          <span className="shrink-0 text-[12px] text-zinc-500 dark:text-zinc-400">
+            {running ? "One look available" : "Server must be running"}
+          </span>
+        </div>
+      )}
+
+      {/* --- Spent ------------------------------------------------- */}
+      {spent && (
+        <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-3 dark:border-zinc-700 dark:bg-zinc-900/60">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] font-medium text-zinc-900 dark:text-zinc-100">
+              Already revealed
+            </p>
+            <p className="mt-0.5 text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+              This password was shown once and is not stored, so it can&apos;t be shown again. If
+              you no longer have it, rebuild the server to get a new one — a rebuild reinstalls
+              the OS and erases everything on the disk, so take a snapshot first if there&apos;s
+              anything on there you need.
+            </p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+              Still able to log in with an SSH key? You don&apos;t need a rebuild — run{" "}
+              <code className="rounded bg-zinc-200 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                sudo passwd root
+              </code>{" "}
+              on the server and set one yourself.
+            </p>
+            <Button
+              variant="outline"
+              onClick={onRebuild}
+              className="mt-2.5 h-8 gap-1.5 px-3 text-xs"
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              Rebuild server
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* The whole point of the feature is that the warning lands
+          before the one look is used, not after. */}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(open) => !open && setConfirming(false)}
+        title="Show the root password once?"
+        description={`${instanceName}'s root password is shown a single time and never again — we don't keep a copy. Have your password manager open before you continue. If you lose it afterwards, the only way to a new password is rebuilding the server, which reinstalls the OS and erases its disk.`}
+        confirmLabel="Show it once"
+        cancelLabel="Not now"
+        onConfirm={reveal}
+      />
+
+      {/* The one look is a dialog, not a block in the page: it's a
+          hand-off with a deadline, so it takes over the screen until
+          it's been dealt with rather than sitting in a tab the next
+          scroll carries away. No outside-click or Esc dismissal — the
+          only way out is saying you've saved it. */}
+      <Dialog open={shown != null} onOpenChange={(open) => !open && dismiss()}>
+        <DialogContent
+          className="sm:max-w-[460px]"
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TriangleAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              Save this password now
+            </DialogTitle>
+            <DialogDescription>
+              This is the only time {instanceName}&apos;s root password is shown. We keep no copy
+              of it, so it cannot be shown again — and once it&apos;s gone the only way to a new
+              one is rebuilding the server, which reinstalls the OS and erases its disk.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
+            <Key className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <p className="min-w-0 flex-1 break-all font-mono text-[14px] font-medium text-zinc-900 dark:text-zinc-100">
+              {shown}
+            </p>
+            {shown && <CopyIconButton value={shown} label="root password" />}
+          </div>
+
+          <p className="text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+            Log in with{" "}
+            <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+              root
+            </code>{" "}
+            and this password. Closing this dialog is what spends the one look.
+          </p>
+
+          <DialogFooter>
+            <Button variant="brand" onClick={dismiss} className="h-9 gap-1.5 text-sm">
+              <Check className="h-3.5 w-3.5" />
+              I&apos;ve saved it — close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 export function VpsInstanceDetailPage({
   instanceName,
   onBack,
@@ -914,6 +1114,17 @@ export function VpsInstanceDetailPage({
 
                 <div className="mt-3">
                   <PrivateNetworkPanel privateIp={d.network.privateIp} />
+                </div>
+
+                {/* Root password sits with the other things you need to
+                    reach the box, not under Settings — it's part of
+                    "how do I log in", same as the addresses above. */}
+                <div className="mt-3">
+                  <RootPasswordPanel
+                    instanceName={instanceName}
+                    running={running}
+                    onRebuild={() => setEditOpen(true)}
+                  />
                 </div>
 
                 {/* The thing people get wrong on first login — the key
