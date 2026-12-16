@@ -486,4 +486,5 @@ export const DATABASE_SUBSCRIPTION_STATS = [
   ["CPU", "2 CPU"],
   ["RAM", "4 GB"],
   ["Storage", "60 GB"],
+  ["Cluster", DATABASE_INSTANCE_TEMPLATE.cluster],
 ];

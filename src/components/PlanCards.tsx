@@ -1,5 +1,14 @@
 import type { ComponentType, ReactNode } from "react";
-import { Clock } from "lucide-react";
+import {
+  Box,
+  Clock,
+  Cpu,
+  Gauge,
+  HardDrive,
+  Layers,
+  MemoryStick,
+  Network,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import { ChevronRight } from "@/components/animate-ui/icons/chevron-right";
@@ -421,8 +430,196 @@ export function SubscriptionPlanView({
   return <CurrentPlanSummary resourceLabel={resourceLabel} onViewResourceList={onSelectPlan} />;
 }
 
+/* ------------------------------------------------------------------ *
+ * The subscription card for a list of subscriptions you already hold.
+ *
+ * Shaped after the VPS card, which answers the questions a grid of
+ * held subscriptions actually raises: which one is this, is it up,
+ * what's it sized at, what does it cost. The slot number drops to a
+ * label, whatever is inside the subscription becomes the headline, and
+ * the three figures that matter become tiles you read at a glance
+ * instead of six label/value lines you have to parse.
+ *
+ * ServicePlanCard stays as it is for everything else — detail-page
+ * sidebars, backup and snapshot plan cards — where the full stat list
+ * is the point. The all-plans grid (PlanTierCard) is untouched.
+ * ------------------------------------------------------------------ */
+
+/* Not every service names its resources the same way, so the tile icon
+   is matched on the label rather than passed in by each caller. */
+const STAT_ICON: { match: RegExp; icon: typeof Cpu }[] = [
+  { match: /cpu|core/i, icon: Cpu },
+  { match: /ram|memory/i, icon: MemoryStick },
+  { match: /storage|disk|size/i, icon: HardDrive },
+  { match: /transfer|bandwidth|network/i, icon: Network },
+  { match: /bucket|backup|snapshot|instance/i, icon: Box },
+  { match: /frequency|retention|speed/i, icon: Gauge },
+];
+
+function statIcon(label: string) {
+  return STAT_ICON.find((s) => s.match.test(label))?.icon ?? Layers;
+}
+
+/* The rows a subscription card renders as its own thing rather than as
+   a spec: status reads as a pill, price and renewal sit in the footer. */
+const NOT_A_SPEC = /^(status|renews on|price)$/i;
+
+function SpecTile({ label, value }: { label: string; value: string }) {
+  const Icon = statIcon(label);
+  return (
+    <div className="min-w-0 rounded-lg bg-zinc-50 px-2.5 py-2 dark:bg-zinc-900">
+      <p className="flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wide text-zinc-400">
+        <Icon className="h-3 w-3 shrink-0" />
+        <span className="truncate">{label}</span>
+      </p>
+      <p className="mt-0.5 truncate text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+export function SubscriptionCard({
+  title,
+  name,
+  tags,
+  stats,
+  planName,
+  daysLeft,
+  footerLabel,
+  scheduledUpgrade,
+  onCancelSchedule,
+  onSelect,
+}: {
+  /** The service this subscription is for — "Run App", "Database". */
+  title: string;
+  /** What's inside it: a stack, a database instance, a bucket. */
+  name?: ReactNode;
+  tags?: string[];
+  stats: PlanStat[];
+  planName: string;
+  daysLeft?: number;
+  footerLabel?: ReactNode;
+  scheduledUpgrade?: ScheduledPlanChange | null;
+  onCancelSchedule?: () => void;
+  onSelect?: () => void;
+}) {
+  const theme = getTierTheme(planName);
+  const status = stats.find(([label]) => /^status$/i.test(label));
+  const price = stats.find(([label]) => /^price$/i.test(label))?.[1];
+  const renewsOn = stats.find(([label]) => /^renews on$/i.test(label))?.[1];
+  // Every spec the old card listed, three to a row — a fourth wraps
+  // onto the next line rather than being dropped.
+  const specs = stats.filter(([label]) => !NOT_A_SPEC.test(label));
+  // A subscription holding nothing yet says so where the headline goes,
+  // rather than leaving the card looking half-rendered.
+  const headline = tags && tags.length > 0 ? tags.join(" · ") : name;
+
+  return (
+    <ClickableSurface
+      onClick={onSelect}
+      className={
+        "flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 " +
+        (onSelect
+          ? "cursor-pointer motion-safe:transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40"
+          : "")
+      }
+    >
+      <div className={"h-1.5 w-full shrink-0 " + theme.badge} />
+
+      <div className="flex flex-1 flex-col p-5">
+        <div className="flex items-center gap-2">
+          <span
+            className={
+              "flex h-7 w-7 shrink-0 items-center justify-center rounded-md " + theme.chip
+            }
+          >
+            <Layers className={"h-3.5 w-3.5 " + theme.icon} />
+          </span>
+          <p className="min-w-0 flex-1 truncate text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
+            {title}
+          </p>
+          {status && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              {status[1]}
+            </span>
+          )}
+        </div>
+
+        <p className="mt-2 truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-50">
+          {headline}
+        </p>
+
+        {specs.length > 0 && (
+          <div className="mt-3.5 grid grid-cols-3 gap-2">
+            {specs.map(([label, value]) => (
+              <SpecTile key={label} label={label} value={value} />
+            ))}
+          </div>
+        )}
+
+        {scheduledUpgrade && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
+            <span className="min-w-0 truncate">
+              Upgrading to <span className="font-semibold">{scheduledUpgrade.tierName}</span> on{" "}
+              {formatScheduleDate(scheduledUpgrade.date)}
+            </span>
+            {onCancelSchedule && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancelSchedule();
+                }}
+                className="shrink-0 font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="mt-auto flex items-end justify-between gap-3 border-t border-zinc-100 pt-3.5 dark:border-zinc-800">
+          <div className="min-w-0">
+            <Badge
+              className={
+                "mb-1.5 border-transparent px-2 py-0 text-[10px] font-bold text-white hover:opacity-100 " +
+                theme.badge
+              }
+            >
+              {planName.toUpperCase()}
+            </Badge>
+            {price && (
+              <p className="truncate text-[15px] font-bold text-zinc-900 dark:text-zinc-50">
+                {price}
+              </p>
+            )}
+            {(daysLeft !== undefined || renewsOn) && (
+              <p
+                className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-zinc-500 dark:text-zinc-400"
+                title={renewsOn ? `Renews ${renewsOn}` : undefined}
+              >
+                <Clock className="h-3 w-3 shrink-0" />
+                {daysLeft !== undefined ? `Renews in ${daysLeft} days` : `Renews ${renewsOn}`}
+              </p>
+            )}
+          </div>
+          {onSelect && (
+            <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[#1C75BC] dark:text-[#6FA8D8]">
+              {footerLabel || "Open"}
+              <ChevronRight className="h-3.5 w-3.5" animateOnHover animateOnTap />
+            </span>
+          )}
+        </div>
+      </div>
+    </ClickableSurface>
+  );
+}
+
 export function MultiSubscriptionView({
   resourceLabel,
+  serviceLabel,
   onSelectSubscription,
   onNewSubscription,
   onUpgrade,
@@ -439,6 +636,11 @@ export function MultiSubscriptionView({
   getDaysLeft = (n) => DEFAULT_DAYS_LEFT_CYCLE[(n - 1) % DEFAULT_DAYS_LEFT_CYCLE.length],
 }: {
   resourceLabel: string;
+  /* What each card calls itself. The slot number ("Subscription 2")
+     named the row in a list rather than the thing you subscribed to —
+     the service's own name is what you'd say out loud. Defaults to the
+     resource label for lists whose two names are the same word. */
+  serviceLabel?: string;
   onSelectSubscription?: (index: number) => void;
   onNewSubscription?: () => void;
   onUpgrade?: (index: number) => void;
@@ -499,23 +701,18 @@ export function MultiSubscriptionView({
 
       <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: count }, (_, i) => (
-          <ServicePlanCard
+          <SubscriptionCard
             key={i}
-            title={`Subscription ${i + 1}`}
-            name={getSubscriptionName?.(i + 1)}
+            title={serviceLabel ?? resourceLabel}
+            name={getSubscriptionName?.(i + 1) ?? resourceLabel}
             tags={getSubscriptionTags?.(i + 1)}
             daysLeft={getDaysLeft(i + 1)}
-            showUpgrade={false}
-            resourceLabel={resourceLabel}
             footerLabel={footerLabel}
             planName={planName}
-            stats={getStats?.(i + 1) ?? stats}
+            stats={getStats?.(i + 1) ?? stats ?? PLAN_STATS}
             onSelect={
-              onSelectSubscription
-                ? () => onSelectSubscription(i + 1)
-                : undefined
+              onSelectSubscription ? () => onSelectSubscription(i + 1) : undefined
             }
-            onUpgrade={onUpgrade ? () => onUpgrade(i + 1) : undefined}
             scheduledUpgrade={getScheduledUpgrade ? getScheduledUpgrade(i + 1) : undefined}
             onCancelSchedule={onCancelSchedule ? () => onCancelSchedule(i + 1) : undefined}
           />

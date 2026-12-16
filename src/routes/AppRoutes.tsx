@@ -463,6 +463,7 @@ function RunAppRoute() {
         ) : (
           <MultiSubscriptionView
             resourceLabel="Stack"
+            serviceLabel="Run App"
             description={`${PLACEHOLDER_SUBSCRIPTION_COUNT} active — each stack can carry its own plan.`}
             footerLabel="View Stack List"
             planName="Basic"
@@ -664,6 +665,22 @@ function DatabaseRoute() {
             footerLabel="View Instance"
             planName="Standard"
             stats={DATABASE_SUBSCRIPTION_STATS}
+            /* Per-card rather than one shared array: an instance can be
+               resized or moved to another cluster from its own page, and
+               the list should show what that instance actually is. */
+            getStats={(n) => {
+              const instance = DATABASE_INSTANCES[`DB Instance ${n}`];
+              if (!instance) return undefined;
+              return [
+                ["Status", "Active", "text-emerald-600 dark:text-emerald-400"],
+                ["Renews On", "Aug 2, 2026"],
+                ["Price", "240,000 KHR/mo"],
+                ["CPU", instance.resource.cpu],
+                ["RAM", instance.resource.memory],
+                ["Storage", instance.resource.storage],
+                ["Cluster", instance.cluster],
+              ];
+            }}
             getSubscriptionName={(n) => {
               const instance = DATABASE_INSTANCES[`DB Instance ${n}`];
               return instance
@@ -771,7 +788,11 @@ function VpsRoute() {
               };
             })}
             onOpen={(n: number) => navigate(`/vps/${encodeURIComponent(`VPS Instance ${n}`)}`)}
-            onNewSubscription={() => subscribeNavigate("/subscribe/vps/standard")}
+            // Same route Run App and Database take: a new subscription
+            // starts on the Plan page, where you pick the tier, and
+            // Try Now carries that pick into the create flow — rather
+            // than dropping you into the wizard already on Standard.
+            onNewSubscription={() => navigate("/planning?service=vps")}
             getScheduledUpgrade={(n: number) => getSchedule(`vps:VPS Instance ${n}`)}
             onCancelSchedule={(n: number) => cancelSchedule(`vps:VPS Instance ${n}`)}
           />

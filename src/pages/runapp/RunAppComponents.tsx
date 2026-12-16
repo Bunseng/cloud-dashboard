@@ -345,9 +345,12 @@ export const RUNAPP_PLAN_STATS = [
   ["Status", "Active", "text-emerald-600 dark:text-emerald-400"],
   ["Renews On", "Aug 2, 2026"],
   ["Price", "36,000 KHR/mo"],
-  ["Transfer", "2 TB"],
-  ["CPU", "1 CORE"],
-  ["RAM", "1 GB"],
+  ["Transfer", "4 TB"],
+  ["CPU", "2 Core"],
+  ["RAM", "2 GB"],
+  // Disk the stack is deployed onto — not sold as its own line on the
+  // rate card, so it has no tier spec behind it.
+  ["Size", "2 GB"],
 ];
 
 /* One Run App subscription's stacks, with that subscription's plan and

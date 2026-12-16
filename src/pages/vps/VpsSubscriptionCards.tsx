@@ -92,17 +92,25 @@ export function VpsSubscriptionCard({
           >
             <Server className={"h-3.5 w-3.5 " + theme.icon} />
           </span>
-          <p className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-zinc-400">
-            Subscription {data.index}
+          {/* What it runs, not which subscription slot it came from —
+              the number was never how anyone refers to a server, and
+              the OS is half of what you check before opening one. */}
+          <p className="min-w-0 flex-1 truncate text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
+            {data.os}
           </p>
-          <Badge
-            className={
-              "shrink-0 border-transparent px-2 py-0 text-[10px] font-bold text-white hover:opacity-100 " +
-              theme.badge
-            }
-          >
-            {data.planName.toUpperCase()}
-          </Badge>
+          {/* The other half — up or not — reads at the corner, where
+              the eye already goes for a card's state. */}
+          {data.provisioned ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Running
+            </span>
+          ) : (
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              Not set up
+            </span>
+          )}
         </div>
 
         {/* The hostname gets the full width of the card — it's the
@@ -112,28 +120,10 @@ export function VpsSubscriptionCard({
           {data.hostname}
         </p>
 
-        {/* Whether it's up, and what it's running — the two things
-            you'd check before opening it. */}
-        <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[12.5px]">
-          {data.provisioned ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Running
-            </span>
-          ) : (
-            <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              Not set up
-            </span>
-          )}
-          <span className="shrink-0 text-zinc-300 dark:text-zinc-700">·</span>
-          <span className="truncate text-zinc-600 dark:text-zinc-300">{data.os}</span>
-        </div>
-        {data.region && (
-          <p className="mt-0.5 truncate text-[12px] text-zinc-500 dark:text-zinc-400">
-            {data.region}
-          </p>
-        )}
+        {/* Status and OS moved up to the header row and the region is
+            off the card entirely — every server in a grid sits in the
+            same place, so repeating it on each one told you nothing.
+            It's still on the server's own page. */}
 
         <div className="mt-3.5 grid grid-cols-3 gap-2">
           <SpecTile icon={Cpu} label="vCPU" value={data.cpu} />
@@ -167,6 +157,17 @@ export function VpsSubscriptionCard({
             least often. */}
         <div className="mt-auto flex items-end justify-between gap-3 border-t border-zinc-100 pt-3.5 dark:border-zinc-800">
           <div className="min-w-0">
+            {/* The plan names what the money buys, so it sits directly
+                over the figure rather than up in the corner where it
+                was competing with the hostname for attention. */}
+            <Badge
+              className={
+                "mb-1.5 border-transparent px-2 py-0 text-[10px] font-bold text-white hover:opacity-100 " +
+                theme.badge
+              }
+            >
+              {data.planName.toUpperCase()}
+            </Badge>
             <p className="truncate text-[15px] font-bold text-zinc-900 dark:text-zinc-50">
               {data.priceKHR.toLocaleString()}
               <span className="ml-1 text-[12px] font-medium text-zinc-400">KHR/mo</span>

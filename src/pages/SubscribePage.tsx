@@ -1,6 +1,17 @@
 import type { ComponentType, ReactNode } from "react";
 import { useMemo, useState } from "react";
-import { Camera, Check, Cpu, Globe, KeyRound, MapPin, Server as ServerIcon, X } from "lucide-react";
+import {
+  Camera,
+  Check,
+  Cpu,
+  Globe,
+  KeyRound,
+  MapPin,
+  Minus,
+  Plus,
+  Server as ServerIcon,
+  X,
+} from "lucide-react";
 import { RiCentosFill, RiUbuntuFill } from "@remixicon/react";
 import { CircleCheck as CheckCircle2 } from "@/components/animate-ui/icons/circle-check";
 import { ChevronDown } from "@/components/animate-ui/icons/chevron-down";
@@ -39,7 +50,20 @@ import {
 } from "../components/PaymentFlow";
 import { formatScheduleDate } from "../context/PlanScheduleContext";
 import { addSavedCard, SAVED_CARDS, type SavedCard } from "../data/paymentMethods";
-import { getTierTheme, SERVICE_PRICING, type PricingServiceKey, type PricingPlan } from "../data/pricing";
+import {
+  getTierTheme,
+  SERVICE_PRICING,
+  TIER_THEME,
+  type PricingServiceKey,
+  type PricingPlan,
+} from "../data/pricing";
+
+/* A tier's own colour, with one exception: a custom build isn't a
+   tier off the rate card, so it takes the neutral grey rather than
+   borrowing whichever tier's colour it happens to be sized like. */
+function planTheme(plan: PricingPlan) {
+  return plan.id === "custom" ? TIER_THEME.free : getTierTheme(plan.name);
+}
 import { VPS_PROVINCES } from "./vps/CreateVpsPage";
 import {
   buyVpsIpAddress,
@@ -313,116 +337,6 @@ export function VpsStepBadge({ step, canCheckout }: { step: Step; canCheckout: b
   );
 }
 
-/* Scaling a server past what its plan includes. The per-unit rates
-   aren't invented — they're the rate card's own implied pricing:
-   10,000/vCPU + 5,000/GB RAM + 500/GB SSD reproduces Standard
-   (80,000), Premium (160,000), Pro (320,000) and Enterprise (640,000)
-   exactly, so paying for an extra core here costs the same as it does
-   inside a bigger plan.
-
-   `options` are how much to ADD, always starting at 0 — an add-on is
-   its own quantity, independent of whatever the plan happens to
-   bundle, and 0 means "leave this resource at the plan's own number". `max` is still the ceiling for the finished server, so the
-   list is only trimmed where plan + add-on would overshoot it. */
-const VPS_SPEC_ADDONS: {
-  key: string;
-  label: string;
-  specLabel: string;
-  unit: string;
-  max: number;
-  rateKHR: number;
-  options: number[];
-}[] = [
-  {
-    key: "vcpu",
-    label: "vCPU (Processors)",
-    specLabel: "vCPU",
-    unit: "vCPU",
-    max: 128,
-    rateKHR: 10_000,
-    options: [0, 1, 2, 4, 8, 16, 32, 64, 126],
-  },
-  {
-    key: "ram",
-    label: "RAM (Memory)",
-    specLabel: "RAM",
-    unit: "GB",
-    max: 256,
-    rateKHR: 5_000,
-    options: [0, 1, 2, 4, 8, 16, 32, 64, 128, 252],
-  },
-  {
-    key: "storage",
-    label: "Storage",
-    specLabel: "SSD Storage",
-    unit: "GB",
-    max: 2000,
-    rateKHR: 500,
-    options: [0, 1, 20, 50, 100, 250, 500, 1000, 1920],
-  },
-];
-
-// "2 Core" → 2, "80 GB" → 80. The plan's own spec row is the floor for
-// that resource: you can scale a server up here, never below its plan.
-function specBaseline(tier: PricingPlan, specLabel: string): number {
-  const raw = tier.specs.find(([label]) => label === specLabel)?.[1] ?? "";
-  return parseInt(raw.replace(/[^0-9]/g, ""), 10) || 0;
-}
-
-// How much headroom the chosen plan leaves before hitting the ceiling.
-function specRoom(tier: PricingPlan, addon: (typeof VPS_SPEC_ADDONS)[number]): number {
-  return Math.max(addon.max - specBaseline(tier, addon.specLabel), 0);
-}
-
-// The add-on quantity itself — defaults to 0 (nothing added on top of
-// the plan) and never exceeds what's left under the ceiling.
-function specAddedFor(
-  tier: PricingPlan,
-  addon: (typeof VPS_SPEC_ADDONS)[number],
-  chosen?: number
-): number {
-  const room = specRoom(tier, addon);
-  return Math.min(Math.max(chosen ?? addon.options[0], 0), room);
-}
-
-function specTotalFor(
-  tier: PricingPlan,
-  addon: (typeof VPS_SPEC_ADDONS)[number],
-  chosen: number | undefined,
-  enabled: boolean
-): number {
-  const base = specBaseline(tier, addon.specLabel);
-  return enabled ? base + specAddedFor(tier, addon, chosen) : base;
-}
-
-export function specExtraCost(
-  tier: PricingPlan,
-  chosen: Record<string, number>,
-  enabled: boolean
-): number {
-  if (!enabled) return 0;
-  return VPS_SPEC_ADDONS.reduce(
-    (sum, a) => sum + specAddedFor(tier, a, chosen[a.key]) * a.rateKHR,
-    0
-  );
-}
-
-// What the server actually ends up with, per spec-row label — the
-// plan's own numbers until the add-on is switched on. Drives both the
-// right rail's plan card and what gets provisioned.
-export function finalSpecs(
-  tier: PricingPlan,
-  chosen: Record<string, number>,
-  enabled: boolean
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const a of VPS_SPEC_ADDONS) {
-    const total = specTotalFor(tier, a, chosen[a.key], enabled);
-    out[a.specLabel] = `${total.toLocaleString()} ${a.specLabel === "vCPU" ? "Core" : a.unit}`;
-  }
-  return out;
-}
-
 /* Snapshot protection is a separate subscription billed alongside the
    server — same tier list Create VPS and the instance page already use,
    so a plan bought here is the same thing shown there. Off by default;
@@ -569,8 +483,6 @@ export function vpsStepSummary(
     selectedSshKeyIds: string[];
     snapshotEnabled: boolean;
     snapshotTierId: string;
-    specChoices: Record<string, number>;
-    specEnabled: boolean;
     /** "free", or the address bought for this server. */
     publicIp: string;
   }
@@ -578,14 +490,9 @@ export function vpsStepSummary(
   switch (step) {
     case "resource": {
       const mode = VPS_PLAN_MODES.find((m) => m.id === (ctx.tier.id === "custom" ? "custom" : "preset"));
-      const label =
-        ctx.tier.id === "custom"
-          ? `${mode?.label} · ${ctx.tier.specs.map(specChipText).join(" · ")}`
-          : `${mode?.label} · ${ctx.tier.name}`;
-      // The spec add-on lives inside this step now, so its effect
-      // belongs on this row's one-line summary too.
-      const extra = specExtraCost(ctx.tier, ctx.specChoices, ctx.specEnabled);
-      return extra > 0 ? `${label} · +${extra.toLocaleString()} KHR/mo add-ons` : label;
+      return ctx.tier.id === "custom"
+        ? `${mode?.label} · ${ctx.tier.specs.map(specChipText).join(" · ")}`
+        : `${mode?.label} · ${ctx.tier.name}`;
     }
     case "location":
       return ctx.province;
@@ -651,16 +558,7 @@ const OS_LOGO: Record<
 /* Read-only tier summary for the wizard's right rail — "same place"
    across every step, unlike PlanPicker which doubles as the Plan step's
    own editable card. Changing the plan means going back to Step 1. */
-export function VpsPlanSummaryCard({
-  tier,
-  specOverride,
-}: {
-  tier: PricingPlan;
-  // Final resources once Service Specification add-ons are on, so the
-  // plan card shows the machine being bought rather than the plan's
-  // bundled defaults. Upgraded rows are marked so the change is visible.
-  specOverride?: Record<string, string>;
-}) {
+export function VpsPlanSummaryCard({ tier }: { tier: PricingPlan }) {
   const theme = getTierTheme(tier.id);
   const priceDisplay = tier.priceKHR === 0 ? "FREE" : `${tier.priceKHR.toLocaleString()} KHR/${tier.period}`;
 
@@ -679,30 +577,12 @@ export function VpsPlanSummaryCard({
         </span>
       </p>
       <ul className="mt-3 space-y-1.5 border-t border-zinc-100 pt-3 text-[13px] text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
-        {tier.specs.map(([label, value]) => {
-          const upgraded = specOverride?.[label];
-          const changed = upgraded != null && upgraded !== value;
-          return (
-            <li key={label} className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500 dark:text-zinc-400">{label}</span>
-              <span className="flex items-center gap-1.5">
-                {changed && (
-                  <span className="text-[12px] text-zinc-400 line-through dark:text-zinc-600">{value}</span>
-                )}
-                <span
-                  className={
-                    "font-medium " +
-                    (changed
-                      ? "text-[#1C75BC] dark:text-[#6FA8D8]"
-                      : "text-zinc-900 dark:text-zinc-100")
-                  }
-                >
-                  {upgraded ?? value}
-                </span>
-              </span>
-            </li>
-          );
-        })}
+        {tier.specs.map(([label, value]) => (
+          <li key={label} className="flex items-center justify-between gap-2">
+            <span className="text-zinc-500 dark:text-zinc-400">{label}</span>
+            <span className="font-medium text-zinc-900 dark:text-zinc-100">{value}</span>
+          </li>
+        ))}
       </ul>
     </Card>
   );
@@ -714,28 +594,16 @@ export function VpsPlanSummaryCard({
    snapshots on should visibly change what you're about to pay. */
 export function VpsCostSummary({
   tier,
-  specChoices,
-  specEnabled,
   snapshotEnabled,
   snapshotTier,
   total,
 }: {
   tier: PricingPlan;
-  specChoices: Record<string, number>;
-  specEnabled: boolean;
   snapshotEnabled: boolean;
   snapshotTier: PricingPlan;
   total: number;
 }) {
   const rows: [string, string, number][] = [["VPS", tier.name, tier.priceKHR]];
-  // One line per scaled-up resource, so the bill shows what each
-  // upgrade costs rather than a single opaque "add-ons" figure.
-  for (const a of specEnabled ? VPS_SPEC_ADDONS : []) {
-    const added = specAddedFor(tier, a, specChoices[a.key]);
-    if (added > 0) {
-      rows.push([a.specLabel, `+${added.toLocaleString()} ${a.unit}`, added * a.rateKHR]);
-    }
-  }
   if (snapshotEnabled) rows.push(["Snapshot", snapshotTier.name, snapshotTier.priceKHR]);
 
   return (
@@ -777,124 +645,234 @@ export const VPS_PRESET_PLAN_COUNT = 5;
 export function VpsResourceStep({
   tierId,
   onSelectTier,
-  tier,
   planMode,
   onPlanModeChange,
   customChoices,
   onCustomChange,
-  specEnabled,
-  onSpecEnabledChange,
-  specChoices,
-  onSpecChange,
+  chosenPlan,
 }: {
   tierId: string;
   onSelectTier: (id: string) => void;
-  tier: PricingPlan;
   planMode: VpsPlanMode;
   onPlanModeChange: (mode: VpsPlanMode) => void;
   customChoices: Record<string, number>;
   onCustomChange: (key: string, qty: number) => void;
-  specEnabled: boolean;
-  onSpecEnabledChange: (enabled: boolean) => void;
-  specChoices: Record<string, number>;
-  onSpecChange: (key: string, added: number) => void;
+  /** What the step has settled on — a preset tier, or the custom build
+      assembled from the rows inside the list. */
+  chosenPlan: PricingPlan;
 }) {
   /* Five ready-made plans is the whole list anyone scans; the sizes
      past them are better served by Custom Plan, which can reach them
      and anything in between. */
   const tiers = SERVICE_PRICING.vps.slice(0, VPS_PRESET_PLAN_COUNT);
 
-  return (
-    <>
-      <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-        Start from one of our plans, or size the server yourself.
-      </p>
+  /* A plan is always already chosen by the time this step opens — it
+     was picked on the Plan page you came through to get here. The step
+     leads with that one and then shows the whole list underneath it,
+     open. Five rows is not enough to be worth hiding, and a list you
+     have to ask for is a list you don't know is there. */
+  const theme = planTheme(chosenPlan);
 
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        {VPS_PLAN_MODES.map((m) => {
-          const selected = m.id === planMode;
-          return (
-            <ClickableSurface
-              key={m.id}
-              onClick={() => onPlanModeChange(m.id)}
-              className={
-                "rounded-xl border p-4 motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
-                (selected
-                  ? "border-[#1C75BC] bg-[#EFF6FF] dark:bg-zinc-900"
-                  : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900")
-              }
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{m.label}</span>
-                <span
-                  className={
-                    "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border " +
-                    (selected ? "border-[#1C75BC] bg-[#1C75BC]" : "border-zinc-300 dark:border-zinc-600")
-                  }
-                >
-                  {selected && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3} />}
-                </span>
-              </div>
-              <p className="mt-1 text-[12px] text-zinc-500 dark:text-zinc-400">{m.description}</p>
-            </ClickableSurface>
-          );
-        })}
+  return (
+    <div className={"overflow-hidden rounded-xl border " + theme.ring}>
+      {/* The plan's own colour, the same one its card wears on the Plan
+          page and its badge wears on the instance list — so the thing
+          you picked there is recognisable here without reading it. */}
+      <div className={"h-1.5 w-full " + theme.badge} />
+      <div className="flex items-start justify-between gap-3 bg-zinc-50 p-4 dark:bg-zinc-900">
+        <div className="flex min-w-0 gap-3">
+          <span
+            className={
+              "flex h-8 w-8 shrink-0 items-center justify-center rounded-md " + theme.chip
+            }
+          >
+            <ServerIcon className={"h-4 w-4 " + theme.icon} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+              {chosenPlan.id === "custom" ? "Custom Plan" : "Plan"}
+            </p>
+            <p className="mt-0.5 text-[15px] font-bold text-zinc-900 dark:text-zinc-50">
+              {chosenPlan.name}
+            </p>
+            <PlanSpecChips specs={chosenPlan.specs} />
+          </div>
+        </div>
+        <p className={"shrink-0 whitespace-nowrap text-[15px] font-bold " + theme.icon}>
+          {chosenPlan.priceKHR.toLocaleString()}
+          <span className="ml-1 text-[12px] font-medium text-zinc-400">
+            KHR/{chosenPlan.period}
+          </span>
+        </p>
       </div>
 
-      {planMode === "custom" ? (
-        <VpsCustomPlanBuilder chosen={customChoices} onChange={onCustomChange} />
-      ) : (
-        <>
-          <p className="mt-5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Plan</p>
-          <RadioGroup value={tierId} onValueChange={onSelectTier} className="mt-2.5 space-y-2">
-            {tiers.map((t) => {
-            const selected = t.id === tierId;
-            const id = `vps-tier-${t.id}`;
+      <div className="border-t border-zinc-200 p-4 dark:border-zinc-800">
+        <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
+          Start from one of our plans, or size the server yourself.
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          {VPS_PLAN_MODES.map((m) => {
+            const selected = m.id === planMode;
+            // Custom isn't a tier, so it answers in grey rather than
+            // the brand blue the ready-made plans share.
+            const grey = m.id === "custom";
             return (
-              <Label
-                key={t.id}
-                htmlFor={id}
+              <ClickableSurface
+                key={m.id}
+                onClick={() => onPlanModeChange(m.id)}
                 className={
-                  "flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 font-normal motion-safe:transition-colors " +
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
+                  "rounded-xl border p-4 motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
                   (selected
-                    ? "border-[#1C75BC] bg-[#EFF6FF] dark:bg-zinc-900"
-                    : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900")
+                    ? grey
+                      ? "border-zinc-400 bg-zinc-100 dark:border-zinc-500 dark:bg-zinc-800"
+                      : "border-[#1C75BC] bg-[#EFF6FF] dark:bg-zinc-900"
+                    : "border-zinc-200 bg-white hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:bg-zinc-900")
                 }
               >
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">{t.name}</span>
-                    <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
-                      {t.priceKHR.toLocaleString()} KHR/{t.period}
-                    </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    {m.label}
                   </span>
-                  <PlanSpecChips specs={t.specs} />
-                </span>
-                <RadioGroupItem value={t.id} id={id} className="ml-2 shrink-0" />
-              </Label>
+                  <span
+                    className={
+                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border " +
+                      (selected
+                        ? grey
+                          ? "border-zinc-500 bg-zinc-500"
+                          : "border-[#1C75BC] bg-[#1C75BC]"
+                        : "border-zinc-300 dark:border-zinc-600")
+                    }
+                  >
+                    {selected && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3} />}
+                  </span>
+                </div>
+                <p className="mt-1 text-[12px] text-zinc-500 dark:text-zinc-400">
+                  {m.description}
+                </p>
+              </ClickableSurface>
             );
           })}
-          </RadioGroup>
+        </div>
 
-          <VpsSpecAddOn
-            tier={tier}
-            enabled={specEnabled}
-            onEnabledChange={onSpecEnabledChange}
-            chosen={specChoices}
-            onChange={onSpecChange}
-          />
-        </>
-      )}
-    </>
+        {planMode === "custom" ? (
+          /* A custom build is still being sized while you look at it,
+             so the rows stay on screen — there's no single pick that
+             means "done", and folding them away would hide the one
+             thing this mode is for. */
+          <VpsCustomPlanBuilder chosen={customChoices} onChange={onCustomChange} />
+        ) : (
+          <>
+            <p className="mt-5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Plan</p>
+            {/* Picking is the whole point of opening the list, so a
+                pick closes it — no second click to confirm. */}
+            <RadioGroup value={tierId} onValueChange={onSelectTier} className="mt-2.5 space-y-2">
+              {tiers.map((t) => {
+                const selected = t.id === tierId;
+                const id = `vps-tier-${t.id}`;
+                const rowTheme = getTierTheme(t.name);
+                return (
+                  <Label
+                    key={t.id}
+                    htmlFor={id}
+                    className={
+                      "flex cursor-pointer items-center gap-3 overflow-hidden rounded-lg border py-2.5 pl-0 pr-3 font-normal motion-safe:transition-colors " +
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
+                      (selected
+                        ? rowTheme.ring + " bg-zinc-50 dark:bg-zinc-900"
+                        : "border-zinc-200 bg-white hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:bg-zinc-900")
+                    }
+                  >
+                    {/* Each tier's own colour down the edge, so the
+                        list reads as the same five plans you saw on
+                        the Plan page rather than five grey rows. */}
+                    <span className={"-my-2.5 w-1.5 shrink-0 self-stretch " + rowTheme.badge} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
+                          {t.name}
+                        </span>
+                        <span className={"text-[13px] font-semibold " + rowTheme.icon}>
+                          {t.priceKHR.toLocaleString()} KHR/{t.period}
+                        </span>
+                      </span>
+                      <PlanSpecChips specs={t.specs} />
+                    </span>
+                    <RadioGroupItem value={t.id} id={id} className="ml-2 shrink-0" />
+                  </Label>
+                );
+              })}
+            </RadioGroup>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
-/* The custom builder — deliberately the same card, rows and dropdowns
-   as the Service Specification Add-on, since it's the same act of
-   choosing resources. What differs is that each row is the server's
-   whole amount, and the running total underneath is the plan price
-   rather than an extra on top of one. */
+/* A quantity you nudge — minus, the amount, plus — rather than a menu
+   you open. Sizing a server is a "bit more / bit less" decision made
+   against a price that moves as you make it, and a dropdown hides both
+   the neighbouring sizes and what picking one costs until after you've
+   committed. The rungs are the rate card's own sizes, so a nudge always
+   lands on something we actually sell. */
+function SpecStepper({
+  value,
+  options,
+  unit,
+  label,
+  onChange,
+}: {
+  value: number;
+  options: number[];
+  unit: string;
+  label: string;
+  onChange: (next: number) => void;
+}) {
+  // Where this amount sits on its ladder. A value that isn't on it (an
+  // older pick, a bigger plan's default) steps to the nearest rung
+  // rather than refusing to move.
+  const exact = options.indexOf(value);
+  const near = exact >= 0 ? exact : options.findIndex((n) => n >= value);
+  const index = near >= 0 ? near : options.length - 1;
+  const canDown = index > 0;
+  const canUp = index < options.length - 1;
+
+  const btn =
+    "flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-200 text-zinc-600 " +
+    "hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none " +
+    "focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900";
+
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <button
+        type="button"
+        className={btn}
+        disabled={!canDown}
+        aria-label={`Less ${label}`}
+        onClick={() => canDown && onChange(options[index - 1])}
+      >
+        <Minus className="h-3.5 w-3.5" />
+      </button>
+      <span className="min-w-[72px] text-center text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
+        {options[index].toLocaleString()} {unit}
+      </span>
+      <button
+        type="button"
+        className={btn}
+        disabled={!canUp}
+        aria-label={`More ${label}`}
+        onClick={() => canUp && onChange(options[index + 1])}
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/* The custom builder — one stepper row per resource, each the server's
+   whole amount rather than an extra stacked on a plan, with the running
+   total underneath as the plan's own price. */
 function VpsCustomPlanBuilder({
   chosen,
   onChange,
@@ -923,18 +901,13 @@ function VpsCustomPlanBuilder({
                 <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
                   {s.label}
                 </span>
-                <Select value={String(qty)} onValueChange={(v) => onChange(s.key, Number(v))}>
-                  <SelectTrigger className="h-8 w-[150px] shrink-0 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {s.options.map((n) => (
-                      <SelectItem key={n} value={String(n)}>
-                        {n.toLocaleString()} {s.unit}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SpecStepper
+                  value={qty}
+                  options={s.options}
+                  unit={s.unit}
+                  label={s.label}
+                  onChange={(next) => onChange(s.key, next)}
+                />
               </div>
               <div className="mt-1 flex items-center justify-between gap-3">
                 <span className="text-[12px] text-zinc-500 dark:text-zinc-400">
@@ -1329,89 +1302,6 @@ export function VpsNetworkStep({
    since what it scales is the plan itself. Each row picks how much to
    ADD, counted from 1 rather than from whatever the plan bundles; the
    line underneath spells out what that leaves the server with. */
-function VpsSpecAddOn({
-  tier,
-  enabled,
-  onEnabledChange,
-  chosen,
-  onChange,
-}: {
-  tier: PricingPlan;
-  enabled: boolean;
-  onEnabledChange: (enabled: boolean) => void;
-  chosen: Record<string, number>;
-  onChange: (key: string, added: number) => void;
-}) {
-  return (
-    <div className="mt-5 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Service Specification Add-on
-            <span className="ml-2 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              Optional
-            </span>
-          </p>
-          <p className="mt-0.5 text-[12.5px] text-zinc-500 dark:text-zinc-400">
-            Add resources on top of {tier.name}, billed at the same rate a larger plan would charge.
-          </p>
-        </div>
-        <Switch checked={enabled} onCheckedChange={onEnabledChange} className="mt-0.5 shrink-0" />
-      </div>
-
-      {enabled && (
-        <div className="mt-4 space-y-2">
-          {VPS_SPEC_ADDONS.map((a) => {
-            const base = specBaseline(tier, a.specLabel);
-            const room = specRoom(tier, a);
-            const added = specAddedFor(tier, a, chosen[a.key]);
-            const total = base + added;
-            const extra = added * a.rateKHR;
-            // Add-on quantities start at 0 — each resource is opted
-            // into separately — and only stop where the finished
-            // server would pass the ceiling.
-            const options = a.options.filter((n) => n <= room);
-
-            return (
-              <div
-                key={a.key}
-                className="rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-zinc-800"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
-                    {a.label}
-                  </span>
-                  <Select value={String(added)} onValueChange={(v) => onChange(a.key, Number(v))}>
-                    <SelectTrigger className="h-8 w-[150px] shrink-0 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {options.map((n) => (
-                        <SelectItem key={n} value={String(n)}>
-                          {n === 0 ? "None" : `+ ${n.toLocaleString()} ${a.unit}`}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="mt-1 flex items-center justify-between gap-3">
-                  <span className="text-[12px] text-zinc-500 dark:text-zinc-400">
-                    {base.toLocaleString()} included → {total.toLocaleString()} {a.unit} · max{" "}
-                    {a.max.toLocaleString()} {a.unit}
-                  </span>
-                  <span className="shrink-0 text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">
-                    +{extra.toLocaleString()} KHR/mo
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /* Snapshot Protection — an add-on subscription, not part of the server
    plan: a switch to buy it at all, then which tier. Same Switch →
    tier → specs shape Create VPS uses, reading the same
@@ -2077,16 +1967,6 @@ export function SubscribePage({
   // asked for, same default Create VPS uses.
   const [snapshotEnabled, setSnapshotEnabled] = useState(false);
   const [snapshotTierId, setSnapshotTierId] = useState(SNAPSHOT_TIERS[0].id);
-  // Chosen *totals* per resource. Empty means "whatever the plan
-  // includes" — and since every read clamps to the plan's baseline,
-  // switching to a bigger plan can never leave a stale smaller number
-  // behind.
-  const [specChoices, setSpecChoices] = useState<Record<string, number>>({});
-  // Same opt-in shape as Snapshot Protection: off means the server runs
-  // exactly what its plan includes and nothing extra is billed. The
-  // picked totals survive toggling off, so flipping it back restores
-  // them instead of resetting the whole step.
-  const [specEnabled, setSpecEnabled] = useState(false);
   // Switching family (vs. just picking a version within the same one)
   // resets the version to that family's first — the old value may not
   // even exist on the new one's list.
@@ -2177,8 +2057,6 @@ export function SubscribePage({
       selectedSshKeyIds,
       snapshotEnabled,
       snapshotTierId,
-      specChoices,
-      specEnabled: addOnsActive,
       publicIp: chosenIp ? chosenIp.address : publicIpChoice,
     });
   }
@@ -2203,17 +2081,14 @@ export function SubscribePage({
   // protection when it's switched on. Every VPS price shown from here
   // on — rail total, Checkout button, payment dialog — is this number.
   const snapshotTier = SNAPSHOT_TIERS.find((t) => t.id === snapshotTierId) ?? SNAPSHOT_TIERS[0];
-  // The spec add-on scales a *plan*; a custom build already sets every
-  // resource directly, so it never stacks on top of one.
-  const addOnsActive = specEnabled && !(isNewVps && vpsPlanMode === "custom");
-  const specExtraKHR = specExtraCost(tier, specChoices, addOnsActive);
-  const vpsTotalKHR =
-    tier.priceKHR + specExtraKHR + extraIpKHR + (snapshotEnabled ? snapshotTier.priceKHR : 0);
-  const resolvedSpecs = finalSpecs(tier, specChoices, addOnsActive);
+  const vpsTotalKHR = tier.priceKHR + extraIpKHR + (snapshotEnabled ? snapshotTier.priceKHR : 0);
+  // The plan — preset or custom-built — is the whole sizing story now,
+  // so what gets provisioned is simply what it says.
+  const planSpec = (label: string) => tier.specs.find(([l]) => l === label)?.[1] ?? "";
   const purchasedSpecs = {
-    cpu: resolvedSpecs["vCPU"],
-    memory: resolvedSpecs["RAM"],
-    storage: resolvedSpecs["SSD Storage"],
+    cpu: planSpec("vCPU"),
+    memory: planSpec("RAM"),
+    storage: planSpec("SSD Storage"),
   };
 
   /* The running total as one charge per line. The layout trades the
@@ -2223,14 +2098,6 @@ export function SubscribePage({
   const vpsBreakdown: { step: Step; label: string; detail: string; price: number }[] = [
     { step: "resource", label: "Plan", detail: tier.name, price: tier.priceKHR },
   ];
-  if (specExtraKHR > 0) {
-    vpsBreakdown.push({
-      step: "resource",
-      label: "Add-ons",
-      detail: "Service Specification",
-      price: specExtraKHR,
-    });
-  }
   if (chosenIp) {
     vpsBreakdown.push({
       step: "network",
@@ -2247,10 +2114,7 @@ export function SubscribePage({
       price: snapshotTier.priceKHR,
     });
   }
-  const vpsSpecLine = ["vCPU", "RAM", "SSD Storage"]
-    .map((k) => resolvedSpecs[k])
-    .filter(Boolean)
-    .join(" · ");
+  const vpsSpecLine = ["vCPU", "RAM", "SSD Storage"].map(planSpec).filter(Boolean).join(" · ");
 
   return (
     <div>
@@ -2426,7 +2290,7 @@ export function SubscribePage({
                      the same six rows was the same information twice —
                      and the one place it differed was where it broke. */
                   <div className="mt-4 space-y-4">
-                    <VpsPlanSummaryCard tier={tier} specOverride={resolvedSpecs} />
+                    <VpsPlanSummaryCard tier={tier} />
                     <VpsBreakdownPanel
                       rows={vpsBreakdown}
                       specLine={vpsSpecLine}
@@ -2443,19 +2307,13 @@ export function SubscribePage({
                       <VpsResourceStep
                         tierId={tierId}
                         onSelectTier={setTierId}
-                        tier={presetTier}
                         planMode={vpsPlanMode}
                         onPlanModeChange={setVpsPlanMode}
                         customChoices={customSpecChoices}
                         onCustomChange={(key, qty) =>
                           setCustomSpecChoices((prev) => ({ ...prev, [key]: qty }))
                         }
-                        specEnabled={specEnabled}
-                        onSpecEnabledChange={setSpecEnabled}
-                        specChoices={specChoices}
-                        onSpecChange={(key, added) =>
-                          setSpecChoices((prev) => ({ ...prev, [key]: added }))
-                        }
+                        chosenPlan={tier}
                       />
                     )}
                     {currentVpsStep.step === "location" && (
@@ -2759,8 +2617,6 @@ export function SubscribePage({
               summary={
                 <VpsCostSummary
                   tier={tier}
-                  specChoices={specChoices}
-                  specEnabled={specEnabled}
                   snapshotEnabled={snapshotEnabled}
                   snapshotTier={snapshotTier}
                   total={vpsTotalKHR}
