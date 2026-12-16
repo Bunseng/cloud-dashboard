@@ -281,6 +281,29 @@ export function StatTile({ label, children }: { label: ReactNode; children?: Rea
 /* A copyable connection value. Long strings truncate rather than wrap.
    `tooltip` adds a small info icon next to the label for a row whose
    value needs a sentence of context that doesn't fit inline. */
+/* An "i" that holds the paragraph a label would otherwise have to
+   carry. A panel wants a name you can read in one glance; the why, the
+   caveats and the billing footnote belong a hover away, not stacked
+   under every heading until the page is more explanation than page. */
+export function InfoHint({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={`About ${label}`}
+          className="shrink-0 text-zinc-400 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 dark:hover:text-zinc-300"
+        >
+          <Info className="h-3.5 w-3.5" animateOnHover />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[280px] text-[12.5px] leading-snug">
+        {children}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function ConnectionRow({
   label,
   value,

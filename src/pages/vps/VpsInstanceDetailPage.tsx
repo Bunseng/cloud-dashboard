@@ -58,6 +58,7 @@ import { ServicePlanCard } from "../../components/PlanCards";
 import {
   BillingDashboardButton,
   CopyIconButton,
+  InfoHint,
   PILL_TABS_LIST_CLASS,
   PILL_TAB_TRIGGER_CLASS,
   StatTile,
@@ -328,13 +329,14 @@ function PublicNetworkPanel({
     <div>
       <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
         <div className="flex items-center justify-between gap-3">
-          <div>
+          <div className="flex items-center gap-1.5">
             <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
-              Public network
+              Public IPv4
             </p>
-            <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
-              One per server. Buy more under VPS → IP Address, then swap this one for it.
-            </p>
+            <InfoHint label="Public IPv4">
+              One per server — how it&apos;s reached from the internet. Buy more under VPS → IP
+              Address, then swap this one for it. Swapping restarts the server.
+            </InfoHint>
           </div>
           <Button
             variant="outline"
@@ -355,8 +357,8 @@ function PublicNetworkPanel({
               </p>
               <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
                 {row.kind === "included"
-                  ? "Free with the project · no monthly charge"
-                  : `Bought · ${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR / month`}
+                  ? "Free"
+                  : `${EXTRA_IP_PRICE_KHR.toLocaleString()} KHR/mo`}
               </p>
             </div>
             <CopyIconButton value={row.address} label={row.address} />
@@ -372,8 +374,7 @@ function PublicNetworkPanel({
                 No public address
               </p>
               <p className="mt-0.5 text-[12.5px] leading-relaxed text-amber-800 dark:text-amber-300">
-                This server can&apos;t be reached from the internet — its address was moved to
-                another server. Attach one to bring it back online.
+                Unreachable from the internet. Attach one to bring it back.
               </p>
             </div>
           </div>
@@ -450,13 +451,16 @@ function PrivateNetworkPanel({ privateIp }: { privateIp: string }) {
   return (
     <div>
       <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-        <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
-          Private network
-        </p>
-        <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
-          Every VPS is created with one, free. It belongs to this server — it can&apos;t be
-          moved, swapped, or given to another one.
-        </p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
+            Private IPv4
+          </p>
+          <InfoHint label="Private IPv4">
+            Created with the server and fixed to it — it can&apos;t be moved, swapped, or given
+            away. Servers in this project reach each other on these addresses without going out
+            to the internet, which is faster and isn&apos;t billed as bandwidth.
+          </InfoHint>
+        </div>
 
         <div className="mt-3 flex items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2.5 dark:border-zinc-800">
           <Lock className="h-4 w-4 shrink-0 text-zinc-400" />
@@ -464,21 +468,12 @@ function PrivateNetworkPanel({ privateIp }: { privateIp: string }) {
             <p className="font-mono text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
               {privateIp}
             </p>
-            <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
-              Private IPv4 · free, and never billed
-            </p>
+            <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">Free</p>
           </div>
           <CopyIconButton value={privateIp} label={privateIp} />
         </div>
       </div>
 
-      <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/60">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1C75BC] dark:text-[#6FA8D8]" />
-        <p className="text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-          Servers in this project reach each other on these addresses without going out to the
-          internet — which is both faster and not billed as bandwidth.
-        </p>
-      </div>
     </div>
   );
 }
@@ -547,17 +542,15 @@ function RootPasswordPanel({
   return (
     <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5">
           <p className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-50">
             Root password
           </p>
-          <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
-            Generated when this server was built, for the{" "}
-            <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-              root
-            </code>{" "}
-            login. Shown once and never stored — not even by us.
-          </p>
+          <InfoHint label="Root password">
+            Generated when this server was built, for the root login. We keep no copy, so it can
+            be shown once and never again. Lose it and the only way to a new one is a rebuild,
+            which reinstalls the OS and erases the disk.
+          </InfoHint>
         </div>
         {!spent && (
           <Button
@@ -590,21 +583,21 @@ function RootPasswordPanel({
         <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-3 dark:border-zinc-700 dark:bg-zinc-900/60">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
           <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-medium text-zinc-900 dark:text-zinc-100">
-              Already revealed
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="text-[12.5px] font-medium text-zinc-900 dark:text-zinc-100">
+                Already revealed — can&apos;t be shown again
+              </p>
+              <InfoHint label="Getting a new root password">
+                A rebuild reinstalls the OS and erases the disk, so take a snapshot first if
+                there&apos;s anything on there you need.
+              </InfoHint>
+            </div>
             <p className="mt-0.5 text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-              This password was shown once and is not stored, so it can&apos;t be shown again. If
-              you no longer have it, rebuild the server to get a new one — a rebuild reinstalls
-              the OS and erases everything on the disk, so take a snapshot first if there&apos;s
-              anything on there you need.
-            </p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-              Still able to log in with an SSH key? You don&apos;t need a rebuild — run{" "}
+              Still have SSH key access? Run{" "}
               <code className="rounded bg-zinc-200 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
                 sudo passwd root
               </code>{" "}
-              on the server and set one yourself.
+              instead — no rebuild needed.
             </p>
             <Button
               variant="outline"
@@ -623,8 +616,9 @@ function RootPasswordPanel({
       <ConfirmDialog
         open={confirming}
         onOpenChange={(open) => !open && setConfirming(false)}
-        title="Show the root password once?"
-        description={`${instanceName}'s root password is shown a single time and never again — we don't keep a copy. Have your password manager open before you continue. If you lose it afterwards, the only way to a new password is rebuilding the server, which reinstalls the OS and erases its disk.`}
+        title="Show the password once?"
+        description="You get one look. Have somewhere to paste it ready — losing it means rebuilding the server, which erases the disk."
+
         confirmLabel="Show it once"
         cancelLabel="Not now"
         onConfirm={reveal}
@@ -647,9 +641,7 @@ function RootPasswordPanel({
               Save this password now
             </DialogTitle>
             <DialogDescription>
-              This is the only time {instanceName}&apos;s root password is shown. We keep no copy
-              of it, so it cannot be shown again — and once it&apos;s gone the only way to a new
-              one is rebuilding the server, which reinstalls the OS and erases its disk.
+              Copy it before you close this — it can&apos;t be shown again.
             </DialogDescription>
           </DialogHeader>
 
@@ -662,11 +654,11 @@ function RootPasswordPanel({
           </div>
 
           <p className="text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-            Log in with{" "}
+            Log in as{" "}
             <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
               root
             </code>{" "}
-            and this password. Closing this dialog is what spends the one look.
+            with this password.
           </p>
 
           <DialogFooter>
@@ -1078,12 +1070,11 @@ export function VpsInstanceDetailPage({
               <Card>
                 <div className="flex items-center gap-1.5">
                   <CardTitle>Network & Access</CardTitle>
-                  <Info className="h-3.5 w-3.5 text-zinc-400" />
+                  <InfoHint label="Network and access">
+                    How you reach this server. The public address is one you own and can swap; the
+                    private one was generated with the server and stays with it.
+                  </InfoHint>
                 </div>
-                <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-                  Addresses and SSH login for this instance. The public address is one you own and
-                  can swap; the private one was generated with the server and stays with it.
-                </p>
 
                 {/* One view, not two tabs: a server's two addresses are
                     read together — you copy the public one to reach it
@@ -1132,15 +1123,15 @@ export function VpsInstanceDetailPage({
                 <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/60">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1C75BC] dark:text-[#6FA8D8]" />
                   <p className="text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                    SSH keys log in as the {d.os.split(/[\s-]/)[0]} OS user{" "}
+                    SSH keys log in as{" "}
                     <code className="rounded bg-zinc-200 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
                       {osUser(d.os)}
                     </code>
-                    , not root. Use{" "}
+                    , not root — use{" "}
                     <code className="rounded bg-zinc-200 px-1 py-0.5 font-mono text-[11.5px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
                       sudo
-                    </code>{" "}
-                    for root access.
+                    </code>
+                    .
                   </p>
                 </div>
               </Card>
