@@ -234,7 +234,7 @@ export function RolePicker({
 }
 
 /* ------------------------------------------------------------------ *
- * Create policy — project, then role, then service, then what they
+ * Create policy — project, then service, then role, then what they
  * may do in it.
  *
  * Three dropdowns on one line, in the order the decision is actually
@@ -244,11 +244,10 @@ export function RolePicker({
  * "web-frontend · Storage" look like siblings when one contains the
  * other.
  *
- * The project role is asked before the service because how much of
- * the project someone can see at all is a different decision from
- * what they may do inside one service — and answering it first means
- * the switches below read as additions to a known baseline rather
- * than as the whole of someone's access.
+ * The service is asked before the role because it narrows the
+ * question: once you know this policy is about Storage, "what role"
+ * has an obvious subject. The role still sets the project-wide
+ * baseline, and the switches below read as additions to it.
  * ------------------------------------------------------------------ */
 
 const OVERALL_GROUP = PERMISSION_ROLE_GROUPS.filter((g) => g.id === "overall");
@@ -285,14 +284,17 @@ export function CreatePolicyCard({
     setProjectId(id);
     // Everything to the right hangs off the project, so changing it
     // can't leave a half-answered form behind.
-    setProjectRoleId("");
     setFeature("");
+    setProjectRoleId("");
     setServiceRoleIds([]);
     setAppliesTo("all");
   }
 
   function chooseFeature(next: string) {
     setFeature(next as "all" | PermissionResourceKey);
+    // The project role survives a change of service — it says how
+    // much of the project they see, which the service doesn't bear
+    // on. Only the per-service answers below are thrown away.
     setServiceRoleIds([]);
     setAppliesTo("all");
   }
@@ -318,27 +320,10 @@ export function CreatePolicyCard({
             </SelectContent>
           </Select>
 
-          {/* Each dropdown waits for the one before it: a role on no
-              project, or a service on no role, isn't a half-made
+          {/* Each dropdown waits for the one before it: a service on
+              no project, or a role on no service, isn't a half-made
               choice — it's a meaningless one. */}
-          <Select
-            value={projectRoleId}
-            onValueChange={setProjectRoleId}
-            disabled={!project}
-          >
-            <SelectTrigger className="h-10 w-full max-w-[260px] text-[13px]">
-              <SelectValue placeholder="Select a role..." />
-            </SelectTrigger>
-            <SelectContent className="max-h-[360px]">
-              {OVERALL_ROLES.map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {r.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={feature} onValueChange={chooseFeature} disabled={!projectRoleId}>
+          <Select value={feature} onValueChange={chooseFeature} disabled={!project}>
             <SelectTrigger className="h-10 w-full max-w-[220px] text-[13px]">
               <SelectValue placeholder="Select a service..." />
             </SelectTrigger>
@@ -359,6 +344,23 @@ export function CreatePolicyCard({
             </SelectContent>
           </Select>
 
+          <Select
+            value={projectRoleId}
+            onValueChange={setProjectRoleId}
+            disabled={!feature}
+          >
+            <SelectTrigger className="h-10 w-full max-w-[260px] text-[13px]">
+              <SelectValue placeholder="Select a role..." />
+            </SelectTrigger>
+            <SelectContent className="max-h-[360px]">
+              {OVERALL_ROLES.map((r) => (
+                <SelectItem key={r.id} value={r.id}>
+                  {r.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
           {feature && feature !== "all" && (
             <Select value={appliesTo} onValueChange={setAppliesTo}>
               <SelectTrigger className="h-10 w-full max-w-[300px] flex-1 text-[13px]">
@@ -376,7 +378,7 @@ export function CreatePolicyCard({
           )}
         </div>
 
-        {project && feature ? (
+        {project && feature && projectRoleId ? (
           <>
             <p className="mt-3 text-[13px] text-zinc-500 dark:text-zinc-400">
               <span className="font-medium text-zinc-900 dark:text-zinc-100">{subjectName}</span>{" "}
@@ -404,9 +406,9 @@ export function CreatePolicyCard({
             <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
               {!project
                 ? "Select a project to begin."
-                : !projectRoleId
-                  ? "Select a role in the project."
-                  : "Select a service to set its permissions."}
+                : !feature
+                  ? "Select a service to set permissions for."
+                  : "Select a role in the project."}
             </p>
           </div>
         )}
