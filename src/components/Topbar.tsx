@@ -15,7 +15,7 @@ import { Sun } from "@/components/animate-ui/icons/sun";
 import { UserPlus } from "@/components/animate-ui/icons/user-plus";
 import { UserRound } from "@/components/animate-ui/icons/user-round";
 import { Wallet } from "@/components/animate-ui/icons/wallet";
-import { Search, UsersRound } from "lucide-react";
+import { ArrowLeftRight, Search, UsersRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -116,6 +116,11 @@ export function Topbar({
   /* A filter only earns its space once the list is long enough to need
      one; below that it's a box between you and four names. */
   const [groupSearch, setGroupSearch] = useState("");
+  /* The organization list is a side panel you ASK for, so its open
+     state is ours, not Radix's. A submenu opens on hover by default,
+     which meant the list ambushed anyone whose pointer crossed the
+     profile row on the way to Log out. */
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const groupSearchVisible = groups.length > 5;
   const groupQuery = groupSearch.trim().toLowerCase();
   const visibleGroups =
@@ -283,7 +288,11 @@ export function Topbar({
           </DropdownMenu>
         </div>
 
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (!open) setSwitcherOpen(false);
+          }}
+        >
           <DropdownMenuTrigger asChild>
             {/* The corner avatar is the one thing visible on every
                 screen, so it carries which identity is in use — an
@@ -323,31 +332,52 @@ export function Topbar({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-[260px]">
-            {/* The identity row *is* the switcher: it shows who you're
-                acting as right now, and opens the list of everyone you
-                could be instead. Two rows saying the same thing —
-                "you are X" and "change X" — was one too many. */}
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="gap-2.5 px-2 py-2">
-                <AvatarArt
-                  iconId={viewAsGroup ? viewAsGroup.iconId : me.iconId}
-                  colorId={viewAsGroup ? viewAsGroup.colorId : me.colorId}
-                  fallback={viewAsGroup ? viewAsGroup.name.charAt(0).toUpperCase() : "CP"}
-                  padding="26%"
-                  className="h-8 w-8 rounded-full text-[11px]"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                    {viewAsGroup ? viewAsGroup.name : "Cloud+ User"}
-                  </span>
-                  <span className="block truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">
-                    {viewAsGroup
-                      ? `${viewAsGroup.members.length} member${
-                          viewAsGroup.members.length === 1 ? "" : "s"
-                        } · organization`
-                      : "cloudplus@sabay.com"}
-                  </span>
+            {/* Who you are now: a label, not a control. Reading it
+                shouldn't be able to change it. */}
+            <div className="flex items-center gap-2.5 px-2 py-2">
+              <AvatarArt
+                iconId={viewAsGroup ? viewAsGroup.iconId : me.iconId}
+                colorId={viewAsGroup ? viewAsGroup.colorId : me.colorId}
+                fallback={viewAsGroup ? viewAsGroup.name.charAt(0).toUpperCase() : "CP"}
+                padding="26%"
+                className="h-8 w-8 rounded-full text-[11px]"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                  {viewAsGroup ? viewAsGroup.name : "Cloud+ User"}
                 </span>
+                <span className="block truncate text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                  {viewAsGroup
+                    ? `${viewAsGroup.members.length} member${
+                        viewAsGroup.members.length === 1 ? "" : "s"
+                      } · organization`
+                    : "cloudplus@sabay.com"}
+                </span>
+              </span>
+            </div>
+
+            {/* Changing identity is its own deliberate act, so it gets
+                its own button under the profile. `open` is controlled
+                and onOpenChange ignored, which is what stops a hover
+                from opening the panel — only the click below does. */}
+            <DropdownMenuSub open={switcherOpen} onOpenChange={() => {}}>
+              <DropdownMenuSubTrigger
+                className="mx-1 mb-1 gap-2 px-2 py-2 text-[13px]"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setSwitcherOpen((v) => !v);
+                }}
+                onPointerMove={(e) => e.preventDefault()}
+                onPointerLeave={(e) => e.preventDefault()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight") {
+                    e.preventDefault();
+                    setSwitcherOpen(true);
+                  }
+                }}
+              >
+                <ArrowLeftRight className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+                <span className="flex-1 truncate">Switch organization</span>
               </DropdownMenuSubTrigger>
               <DropdownMenuPortal>
                 <DropdownMenuSubContent className="w-[282px] p-0">

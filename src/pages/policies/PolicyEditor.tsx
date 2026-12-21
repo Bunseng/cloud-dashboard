@@ -20,7 +20,12 @@ import {
   type PermissionPolicy,
   type PermissionResourceKey,
 } from "../../data/groups";
-import { roleGroupsForScope, type PolicyScopeKind } from "../../data/permissionRoles";
+import {
+  PERMISSION_ROLE_GROUPS,
+  roleGroupsForScope,
+  type PermissionRoleGroup,
+  type PolicyScopeKind,
+} from "../../data/permissionRoles";
 import { PROJECTS } from "../../data/projects";
 
 /* ------------------------------------------------------------------ *
@@ -96,6 +101,7 @@ export function RolePicker({
   scope,
   selected,
   onChange,
+  groups: groupsOverride,
 }: {
   scope: PolicyScopeKind;
   selected: string[];
@@ -103,10 +109,14 @@ export function RolePicker({
      switches before React re-renders would otherwise have the second
      one write over the first from a stale list. */
   onChange: Dispatch<SetStateAction<string[]>>;
+  /* The create form asks the project question and the per-service
+     question separately, so it needs to show one slice of the
+     catalogue at a time rather than everything the scope allows. */
+  groups?: PermissionRoleGroup[];
 }) {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string[]>([]);
-  const groups = roleGroupsForScope(scope);
+  const groups = groupsOverride ?? roleGroupsForScope(scope);
   const query = search.trim().toLowerCase();
 
   // Searching is how you find one role in forty — so a match opens its
@@ -224,8 +234,30 @@ export function RolePicker({
 }
 
 /* ------------------------------------------------------------------ *
- * Create policy — scope, then what it applies to, then the roles.
+ * Create policy — project, then role, then service, then what they
+ * may do in it.
+ *
+ * Three dropdowns on one line, in the order the decision is actually
+ * made. The old form asked for a "scope" that was really two answers
+ * glued together — every project crossed with every service in one
+ * list that grew multiplicatively and made "web-frontend" and
+ * "web-frontend · Storage" look like siblings when one contains the
+ * other.
+ *
+ * The project role is asked before the service because how much of
+ * the project someone can see at all is a different decision from
+ * what they may do inside one service — and answering it first means
+ * the switches below read as additions to a known baseline rather
+ * than as the whole of someone's access.
  * ------------------------------------------------------------------ */
+
+const OVERALL_GROUP = PERMISSION_ROLE_GROUPS.filter((g) => g.id === "overall");
+const OVERALL_ROLES = OVERALL_GROUP.flatMap((g) => g.roles);
+
+function serviceGroupsFor(feature: "all" | PermissionResourceKey): PermissionRoleGroup[] {
+  const groups = feature === "all" ? roleGroupsForScope("project") : roleGroupsForScope(feature);
+  return groups.filter((g) => g.id !== "overall");
+}
 
 export function CreatePolicyCard({
   subjectName,
@@ -237,15 +269,33 @@ export function CreatePolicyCard({
   onCancel: () => void;
   onCreate: (policy: Omit<PermissionPolicy, "id">) => void;
 }) {
-  const [scopeKey, setScopeKey] = useState<string>("");
-  // Empty until a scope exists, so the box reads "Applies to..." rather
-  // than naming resources of a scope that hasn't been chosen yet.
-  const [appliesTo, setAppliesTo] = useState<string>("");
-  const [roleIds, setRoleIds] = useState<string[]>([]);
+  const [projectId, setProjectId] = useState<string>("");
+  const [projectRoleId, setProjectRoleId] = useState<string>("");
+  const [feature, setFeature] = useState<"" | "all" | PermissionResourceKey>("");
+  const [serviceRoleIds, setServiceRoleIds] = useState<string[]>([]);
+  // Empty until a single feature is picked — "all" has no one resource
+  // to point at.
+  const [appliesTo, setAppliesTo] = useState<string>("all");
 
-  const parsed = scopeKey ? parseScopeValue(scopeKey) : null;
-  const project = parsed ? PROJECTS.find((p) => p.id === parsed.projectId) : undefined;
-  const resources = parsed && project ? resourcesFor(project.name, parsed.scope) : [];
+  const project = projectId ? PROJECTS.find((p) => p.id === projectId) : undefined;
+  const resources =
+    project && feature && feature !== "all" ? resourcesFor(project.name, feature) : [];
+
+  function chooseProject(id: string) {
+    setProjectId(id);
+    // Everything to the right hangs off the project, so changing it
+    // can't leave a half-answered form behind.
+    setProjectRoleId("");
+    setFeature("");
+    setServiceRoleIds([]);
+    setAppliesTo("all");
+  }
+
+  function chooseFeature(next: string) {
+    setFeature(next as "all" | PermissionResourceKey);
+    setServiceRoleIds([]);
+    setAppliesTo("all");
+  }
 
   return (
     <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
@@ -255,119 +305,108 @@ export function CreatePolicyCard({
 
       <div className="p-5">
         <div className="flex flex-wrap items-center gap-3">
-          <Select
-            value={scopeKey}
-            onValueChange={(v) => {
-              setScopeKey(v);
-              // The roles and resources both hang off the scope, so
-              // changing it can't leave either one behind.
-              setAppliesTo(parseScopeValue(v).scope === "project" ? "" : "all");
-              setRoleIds([]);
-            }}
-          >
-            <SelectTrigger className="h-10 w-full max-w-[260px] text-[13px]">
-              <SelectValue placeholder="Select a scope..." />
-            </SelectTrigger>
-            <SelectContent className="max-h-[420px]">
-              <SelectGroup>
-                <SelectLabel className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                  Project-level
-                </SelectLabel>
-                {PROJECTS.map((p) => (
-                  <SelectItem key={p.id} value={scopeValue(p.id, "project")}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-
-              {/* Every project × service pair, with the ones a project
-                  doesn't use left visible but disabled — absence is
-                  information too. */}
-              <SelectGroup>
-                <SelectLabel className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                  Service-specific
-                </SelectLabel>
-                {PROJECTS.flatMap((p) =>
-                  PERMISSION_RESOURCES.filter((r) => r.key !== "billing").map((r) => {
-                    const enabled = p.services.includes(r.key);
-                    return (
-                      <SelectItem
-                        key={`${p.id}-${r.key}`}
-                        value={scopeValue(p.id, r.key)}
-                        disabled={!enabled}
-                      >
-                        {p.name} · {r.label}
-                        {!enabled && " — not enabled"}
-                      </SelectItem>
-                    );
-                  })
-                )}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={appliesTo}
-            onValueChange={setAppliesTo}
-            disabled={!parsed || parsed.scope === "project"}
-          >
-            <SelectTrigger className="h-10 w-full max-w-[380px] flex-1 text-[13px]">
-              <SelectValue
-                placeholder={
-                  parsed?.scope === "project" ? "Entire project" : "Applies to..."
-                }
-              />
+          <Select value={projectId} onValueChange={chooseProject}>
+            <SelectTrigger className="h-10 w-full max-w-[220px] text-[13px]">
+              <SelectValue placeholder="Select a project..." />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">
-                All {parsed && parsed.scope !== "project" ? SERVICE_LABEL[parsed.scope] : ""}{" "}
-                resources
-              </SelectItem>
-              {resources.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
+              {PROJECTS.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+
+          {/* Each dropdown waits for the one before it: a role on no
+              project, or a service on no role, isn't a half-made
+              choice — it's a meaningless one. */}
+          <Select
+            value={projectRoleId}
+            onValueChange={setProjectRoleId}
+            disabled={!project}
+          >
+            <SelectTrigger className="h-10 w-full max-w-[260px] text-[13px]">
+              <SelectValue placeholder="Select a role..." />
+            </SelectTrigger>
+            <SelectContent className="max-h-[360px]">
+              {OVERALL_ROLES.map((r) => (
+                <SelectItem key={r.id} value={r.id}>
+                  {r.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={feature} onValueChange={chooseFeature} disabled={!projectRoleId}>
+            <SelectTrigger className="h-10 w-full max-w-[220px] text-[13px]">
+              <SelectValue placeholder="Select a service..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All services</SelectItem>
+              {/* A service the project doesn't run stays listed and
+                  disabled: that VPS is absent here is information, and
+                  hiding it only invites the question. */}
+              {PERMISSION_RESOURCES.filter((r) => r.key !== "billing").map((r) => {
+                const enabled = project?.services.includes(r.key) ?? false;
+                return (
+                  <SelectItem key={r.key} value={r.key} disabled={!enabled}>
+                    {r.label}
+                    {!enabled && " — not enabled"}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+
+          {feature && feature !== "all" && (
+            <Select value={appliesTo} onValueChange={setAppliesTo}>
+              <SelectTrigger className="h-10 w-full max-w-[300px] flex-1 text-[13px]">
+                <SelectValue placeholder="Applies to..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All {SERVICE_LABEL[feature]} resources</SelectItem>
+                {resources.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
-        {parsed && project ? (
+        {project && feature ? (
           <>
             <p className="mt-3 text-[13px] text-zinc-500 dark:text-zinc-400">
-              Define what permissions{" "}
               <span className="font-medium text-zinc-900 dark:text-zinc-100">{subjectName}</span>{" "}
-              should have within{" "}
-              {parsed.scope === "project" ? (
-                <>
-                  the project{" "}
-                  <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                    {project.name}
-                  </span>{" "}
-                  — this covers every service in it.
-                </>
-              ) : (
-                <>
-                  <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                    {SERVICE_LABEL[parsed.scope]}
-                  </span>{" "}
-                  on{" "}
-                  <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                    {project.name}
-                  </span>
-                  .
-                </>
-              )}
+              is{" "}
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                {OVERALL_ROLES.find((r) => r.id === projectRoleId)?.name}
+              </span>{" "}
+              on{" "}
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">{project.name}</span>.
+              Add what they may do in{" "}
+              {feature === "all" ? "each service" : SERVICE_LABEL[feature]}.
             </p>
 
             <div className="mt-4">
-              <RolePicker scope={parsed.scope} selected={roleIds} onChange={setRoleIds} />
+              <RolePicker
+                scope={feature === "all" ? "project" : feature}
+                groups={serviceGroupsFor(feature)}
+                selected={serviceRoleIds}
+                onChange={setServiceRoleIds}
+              />
             </div>
           </>
         ) : (
           <div className="mt-4 flex items-center justify-center rounded-xl border border-zinc-200 px-4 py-14 dark:border-zinc-800">
             <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
-              Roles will appear after you select a scope.
+              {!project
+                ? "Select a project to begin."
+                : !projectRoleId
+                  ? "Select a role in the project."
+                  : "Select a service to set its permissions."}
             </p>
           </div>
         )}
@@ -379,14 +418,17 @@ export function CreatePolicyCard({
         </Button>
         <Button
           variant="brand"
-          disabled={!parsed || roleIds.length === 0}
+          disabled={!project || !projectRoleId || !feature}
           onClick={() => {
-            if (!parsed) return;
+            if (!project || !feature) return;
             onCreate({
-              projectId: parsed.projectId,
-              scope: parsed.scope,
-              appliesTo: appliesTo === "all" ? undefined : appliesTo,
-              roleIds,
+              projectId: project.id,
+              scope: feature === "all" ? "project" : feature,
+              appliesTo: feature === "all" || appliesTo === "all" ? undefined : appliesTo,
+              // One list on the policy: the project baseline and the
+              // service grants are the same kind of thing to everyone
+              // reading it later.
+              roleIds: [projectRoleId, ...serviceRoleIds],
             });
           }}
           className="h-9 text-sm"
@@ -397,7 +439,6 @@ export function CreatePolicyCard({
     </div>
   );
 }
-
 
 /* A row opens in place to edit its roles — the same picker as creating
    one, so there's only ever one way to read a policy. */
@@ -450,7 +491,19 @@ export function PolicyRow({
 
       {editing && (
         <div className="border-t border-zinc-200 bg-zinc-50/60 px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900/40">
-          <RolePicker scope={policy.scope} selected={draft} onChange={setDraft} />
+          <RolePicker
+            scope={policy.scope}
+            /* A policy made by the create form carries its project
+               baseline alongside its service grants, so the editor
+               offers both — otherwise the project roles would show in
+               the count and be impossible to take away. */
+            groups={[
+              ...OVERALL_GROUP,
+              ...roleGroupsForScope(policy.scope).filter((g) => g.id !== "overall"),
+            ]}
+            selected={draft}
+            onChange={setDraft}
+          />
           <div className="mt-3 flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setEditing(false)} className="h-8 text-xs">
               Cancel
