@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { GROUPS } from "../data/groups";
 import { useAccess } from "../context/AccessContext";
+import { ChatBot } from "./ChatBot";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 
@@ -177,6 +178,10 @@ export function Layout({
           </div>
         </main>
       </div>
+
+      {/* Outside <main> on purpose: the assistant is part of the shell,
+          not of whatever page is scrolling underneath it. */}
+      <ChatBot />
     </div>
   );
 }
