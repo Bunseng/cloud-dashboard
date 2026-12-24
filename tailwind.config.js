@@ -52,6 +52,10 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        /* The rail and the assistant's accent. Bare rgb channels rather
+           than the hsl() triple the rest use, since that's the form the
+           afterglow registry's own classes assume. */
+        glow: "rgb(var(--glow-rgb) / <alpha-value>)",
       },
       borderRadius: {
         lg: "var(--radius)",

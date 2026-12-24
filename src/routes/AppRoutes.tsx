@@ -35,6 +35,8 @@ import { BillingPage } from "../pages/BillingPage";
 import { PaymentPage } from "../pages/PaymentPage";
 import { ProfilePage } from "../pages/ProfilePage";
 import { ApiTokensPage } from "../pages/ApiTokensPage";
+import { SettingsPage } from "../pages/SettingsPage";
+import { useTheme } from "../context/ThemeContext";
 import { TopUpPage } from "../pages/TopUpPage";
 import { SubscribePage } from "../pages/SubscribePage";
 import { LogOutPage } from "../pages/LogOutPage";
@@ -83,6 +85,7 @@ import { VpsCardSamplesPage } from "../pages/vps/VpsCardSamples";
 import { VpsMonitoringPage } from "../pages/vps/VpsMonitoringPage";
 import { VpsSnapshotsPage } from "../pages/vps/VpsSnapshotsPage";
 import { VpsSshKeysPage } from "../pages/vps/VpsSshKeysPage";
+import { VpsCloudConfigsPage } from "../pages/vps/VpsCloudConfigsPage";
 import { assignVpsIpAddress, VpsIpAddressesPage } from "../pages/vps/VpsIpAddressesPage";
 import { useVpsSnapshot } from "../pages/vps/VpsSnapshotContext";
 import {
@@ -924,14 +927,10 @@ function VpsMonitoringRoute() {
 }
 
 export default function DashboardPage() {
-  const [dark, setDark] = useState(false);
+  /* The switch itself lives above the router now, so the Settings page
+     below can reach the same one the Topbar toggles. */
+  const { dark, toggle: toggleTheme } = useTheme();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
-
-  const toggleTheme = () => setDark((d) => !d);
 
   return (
     <Routes>
@@ -966,6 +965,7 @@ export default function DashboardPage() {
         <Route path="/payment" element={<PaymentRoute />} />
         <Route path="/profile" element={<ProfileRoute />} />
         <Route path="/api-tokens" element={<ApiTokensPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/billing" element={<Navigate to={`/billing/${WALLET_TABS[0].key}`} replace />} />
         <Route path="/billing/:tab" element={<BillingRoute />} />
         <Route path="/topup" element={<TopUpRoute />} />
@@ -988,6 +988,7 @@ export default function DashboardPage() {
             otherwise "ssh-keys" would be read as an instance name. */}
         <Route path="/vps/ssh-keys" element={<VpsSshKeysPage />} />
         <Route path="/vps/ip-addresses" element={<VpsIpAddressesRoute />} />
+        <Route path="/vps/cloud-configs" element={<VpsCloudConfigsPage />} />
         <Route path="/vps/card-samples" element={<VpsCardSamplesPage />} />
         {/* Layout comparison for the VPS subscribe flow — not linked
             from the nav; it's a design sample, not a product page. */}

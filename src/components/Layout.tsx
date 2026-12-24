@@ -49,6 +49,8 @@ export function Layout({
     ? "api-tokens"
     : pathname.startsWith("/groups")
     ? "groups"
+    : pathname.startsWith("/settings")
+    ? "settings"
     : pathname.startsWith("/storage")
     ? "storage"
     : pathname.startsWith("/runapp")
@@ -94,6 +96,8 @@ export function Layout({
     breadcrumb = ["Home", "VPS", "Snapshots"];
   } else if (page === "vps" && segs[1] === "ssh-keys") {
     breadcrumb = ["Home", "VPS", "SSH Keys"];
+  } else if (page === "vps" && segs[1] === "cloud-configs") {
+    breadcrumb = ["Home", "VPS", "Cloud Configs"];
   } else if (page === "vps" && segs[1] === "card-samples") {
     breadcrumb = ["Home", "VPS", "Card samples"];
   } else if (page === "vps" && segs[1] === "ip-addresses") {
@@ -148,7 +152,6 @@ export function Layout({
         onNavigateMain={(id) => navigate(id === "home" ? "/" : `/${id}`)}
         onSelectDetailPage={(id) => navigate(`/${id}`)}
         onSelectSecondary={(path) => navigate(path)}
-        onSelectAllPlans={() => navigate("/planning")}
         onLogOut={() => navigate("/logout")}
       />
 

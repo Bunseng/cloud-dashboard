@@ -64,6 +64,10 @@ import { STACK_ROWS, RUNAPP_PLAN_STATS } from "./runapp/RunAppComponents";
 import { DATABASE_INSTANCES, DATABASE_SUBSCRIPTION_STATS } from "./database/DatabaseInstanceDetailPage";
 import { STORAGE_BUCKET_ROWS, STORAGE_PLAN_STATS } from "./storage/StoragePanel";
 import { useFirstUser } from "../firstusersrc/FirstUserContext";
+import { AvatarArt } from "../components/AvatarArt";
+import { AVATAR_COLORS } from "../data/appearance";
+import { CLOUD_USERS, CURRENT_CLOUD_ID } from "../data/groups";
+import { useProject } from "../context/ProjectContext";
 
 /* Every "Upgrade Plan" schedule is keyed per-instance (see
    PlanScheduleContext / AppRoutes) — "database:DB Instance 1",
@@ -718,6 +722,199 @@ function ManageOptionCard({
   );
 }
 
+/* ------------------------------------------------------------------ *
+ * Subscriptions for the selected project
+ *
+ * Two questions the flat table below can't answer at a glance: what is
+ * this project costing, and who on the team answers for each charge.
+ * A subscription is bought for one project and assigned to one member,
+ * so the right-hand column is the person — not an extra column
+ * crowding a table that already carries seven.
+ *
+ * Scoped to whatever the sidebar's Project switcher has selected, not
+ * rolled up across every project: the switcher is the page's context,
+ * and a section that ignored it would contradict the rest of the
+ * screen. Switch projects up top and this follows.
+ * ------------------------------------------------------------------ */
+
+/* CLOUD_USERS carries no avatar of its own, so colour the initial by a
+   stable hash of the cloud id — the same person keeps the same colour
+   everywhere, without storing one per user. */
+function userColorId(cloudId: string): string {
+  let hash = 0;
+  for (let i = 0; i < cloudId.length; i++) hash = (hash * 31 + cloudId.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length].id;
+}
+
+function PayerChip({ cloudId }: { cloudId: string }) {
+  const user = CLOUD_USERS.find((u) => u.cloudId === cloudId);
+  const name = user?.name ?? cloudId;
+  const isYou = cloudId === CURRENT_CLOUD_ID;
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <AvatarArt
+        colorId={userColorId(cloudId)}
+        fallback={name.charAt(0).toUpperCase()}
+        className="h-7 w-7 rounded-full text-[11px] font-semibold text-white"
+      />
+      <div className="min-w-0">
+        <p className="truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+          {name}
+          {isYou && (
+            <span className="ml-1.5 text-[11px] font-normal text-zinc-400 dark:text-zinc-500">
+              (you)
+            </span>
+          )}
+        </p>
+        <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+          {user?.email ?? "Unassigned"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* "36,000 KHR + 240,000 BG" — a project can hold subscriptions billed
+   in either currency, and adding the two into one number would be a
+   lie, so each is carried separately and only shown when non-zero. */
+function MonthlyTotal({ records }: { records: BillingRecord[] }) {
+  const active = records.filter((r) => r.status.label === "Active");
+  const khr = active.filter((r) => r.currency === "KHR").reduce((n, r) => n + r.amount, 0);
+  const bg = active.filter((r) => r.currency === "BG").reduce((n, r) => n + r.amount, 0);
+  if (khr === 0 && bg === 0) {
+    return <span className="text-zinc-500 dark:text-zinc-400">FREE</span>;
+  }
+  return (
+    <span className="whitespace-nowrap">
+      {khr > 0 && (
+        <span className="font-semibold text-zinc-900 dark:text-zinc-50">
+          {khr.toLocaleString()} <span className="text-xs font-medium text-zinc-500">KHR</span>
+        </span>
+      )}
+      {khr > 0 && bg > 0 && <span className="px-1 text-zinc-300 dark:text-zinc-600">+</span>}
+      {bg > 0 && (
+        <span className="font-semibold text-zinc-900 dark:text-zinc-50">
+          {bg.toLocaleString()} <span className="text-xs font-medium text-zinc-500">BG</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function SubscriptionsByProject({ records }: { records: BillingRecord[] }) {
+  const { activeProject } = useProject();
+
+  // Nothing selected in the switcher — there's no project to report on,
+  // so the section stands down rather than guessing at one.
+  if (!activeProject) return null;
+
+  const rows = records.filter((r) => r.projectId === activeProject.id);
+
+  return (
+    <section className="mt-6">
+      <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+        Subscriptions in {activeProject.name}
+      </h2>
+      <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
+        What this project costs per month, and which member answers for each payment. Switch
+        projects at the top of the sidebar to see another.
+      </p>
+
+      <div className="mt-4">
+        {rows.length === 0 ? (
+          <Card className="flex flex-col items-center justify-center px-6 py-12 text-center">
+            <Receipt
+              className="mb-3 h-10 w-10 text-zinc-300 dark:text-zinc-700"
+              strokeWidth={1.5}
+              animateOnView
+            />
+            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              No subscriptions under {activeProject.name}
+            </p>
+            <p className="mt-1 max-w-sm text-[13px] leading-snug text-zinc-500 dark:text-zinc-400">
+              Subscribe to a service while this project is selected and it will be billed here.
+            </p>
+          </Card>
+        ) : (
+          <Card className="p-0">
+            <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+              <AvatarArt
+                colorId={userColorId(activeProject.id)}
+                fallback={activeProject.name.charAt(0).toUpperCase()}
+                className="h-8 w-8 rounded-lg text-xs font-semibold text-white"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                    {activeProject.name}
+                  </p>
+                  <StatusBadge
+                    label={activeProject.status.label}
+                    tone={activeProject.status.tone}
+                  />
+                </div>
+                <p className="mt-0.5 text-[12px] text-zinc-500 dark:text-zinc-400">
+                  {rows.length} subscription{rows.length === 1 ? "" : "s"} · created{" "}
+                  {activeProject.createdOn}
+                </p>
+              </div>
+              <div className="text-right text-sm">
+                <p className="text-[11px] uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                  Per month
+                </p>
+                <MonthlyTotal records={rows} />
+              </div>
+            </div>
+
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              {rows.map((r) => {
+                const cat = BILLING_CATEGORIES.find((c) => c.key === r.category);
+                return (
+                  <li
+                    key={r.id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3.5"
+                  >
+                    <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
+                      {cat?.icon && (
+                        <cat.icon
+                          className="h-4 w-4 shrink-0 text-zinc-400 dark:text-zinc-500"
+                          animateOnView
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                          {r.name}
+                        </p>
+                        <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {r.plan} ·{" "}
+                          {r.amount === 0
+                            ? "FREE"
+                            : `${r.amount.toLocaleString()} ${r.currency}/mo`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <StatusBadge label={r.status.label} tone={r.status.tone} />
+
+                    {/* The column this section exists for: the charge is
+                        one person's to answer for, not the account's. */}
+                    <div className="w-[200px] shrink-0">
+                      <p className="mb-1 text-[11px] uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                        Assigned to
+                      </p>
+                      <PayerChip cloudId={r.payerCloudId} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function SubscriptionTab() {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<FilterRow[]>([]);
@@ -817,7 +1014,7 @@ function SubscriptionTab() {
       <Card className="mt-5">
         <CardTitle>Summary for Renew Next Month</CardTitle>
         <p className="mt-1 text-[13px] text-zinc-500 dark:text-zinc-400">
-          Active subscriptions only — paused ones aren't charged.
+          Active subscriptions only — paused ones aren&apos;t charged.
         </p>
         <div className="mt-4 flex flex-wrap gap-6">
           <div className="flex items-center gap-2">
@@ -837,7 +1034,13 @@ function SubscriptionTab() {
         </div>
       </Card>
 
-      <div className="mt-5 rounded-lg border border-zinc-200 dark:border-zinc-800">
+      {/* Reads the full list, not `filtered` — same reasoning as the
+          summary above it: searching is how you find one row in the
+          table below, not a reason for a whole project to disappear
+          from the account's picture. */}
+      <SubscriptionsByProject records={records} />
+
+      <div className="mt-6 rounded-lg border border-zinc-200 dark:border-zinc-800">
         <Table>
           <TableHeader>
             <TableRow className="border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60">
@@ -1179,7 +1382,7 @@ export function BillingPage({
           Bill Subscription
         </h1>
         <p className="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">
-          Every subscription's cost and past invoices, in one place.
+          Every subscription&apos;s cost and past invoices, in one place.
         </p>
       </div>
 

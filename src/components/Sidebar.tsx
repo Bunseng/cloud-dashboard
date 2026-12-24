@@ -2,18 +2,11 @@ import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 
 import { Check } from "@/components/animate-ui/icons/check";
-import { ChevronDown } from "@/components/animate-ui/icons/chevron-down";
-import { ChevronRight } from "@/components/animate-ui/icons/chevron-right";
 import { Ellipsis } from "@/components/animate-ui/icons/ellipsis";
 import { Plus } from "@/components/animate-ui/icons/plus";
 import { Power } from "@/components/animate-ui/icons/power";
 
 import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -23,15 +16,21 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { ChevronsUpDown, CornerDownRight } from "lucide-react";
 
-import { FEATURES, MAIN_NAV, MANAGE_NAV } from "../data/nav";
+import { ClassicNav } from "@/components/ClassicNav";
+import { GlassSidebar } from "@/components/ui/glass-sidebar";
+import { RailNav, type RailNavHeading, type RailNavItem } from "@/components/ui/rail-nav";
+
+import { FEATURES, HOME_NAV, MANAGE_NAV, PROJECT_NAV } from "../data/nav";
+import type { NavIconComponent, NavItem } from "../data/nav";
 import type { ManageId } from "../data/groupAccess";
 import { useProject } from "../context/ProjectContext";
 import { useAccess } from "../context/AccessContext";
+import { useSidebarStyle } from "../context/SidebarStyleContext";
 import type { Project } from "../data/projects";
 import { CreateProjectDialog, ProjectSettingsDialog } from "../pages/ProjectDialogs";
 import { DEFAULT_ACCOUNT } from "../pages/ProfilePage";
-import { SidebarIllustration } from "./SidebarIllustration";
 import logoIcon from "@/assets/sidebar/logo-icon.svg";
 
 // A Notion/Cloudflare-style initial-letter avatar chip, colored
@@ -59,6 +58,44 @@ function ProjectAvatar({ name, index }: { name: string; index: number }) {
   );
 }
 
+/* Both sidebar sections wear the same panel: one faint tint, one
+   border, same radius. Kept low-opacity so it groups the rows without
+   competing with the rail drawn on top of it. */
+const PANEL =
+  "rounded-xl border border-zinc-200/70 bg-zinc-100/50 px-2 py-2.5 " +
+  "dark:border-zinc-800/70 dark:bg-zinc-900/30";
+
+/* A service's own pages had nothing in their icon slot, which left
+   them reading as peers of the services above them rather than as
+   pages belonging to one. A branch glyph says "this hangs off the row
+   above" without pretending each page has an icon of its own — and it
+   is the same mark in every sidebar, so the relationship survives a
+   change of style. */
+function SubRowGlyph() {
+  return <CornerDownRight className="h-3.5 w-3.5 opacity-50" />;
+}
+
+/* glass-sidebar is built to be the whole chrome: it brings its own
+   brand row and its own padding. Nested inside our panel both have to
+   go, or the rows sit double-indented and the labels truncate. */
+const GLASS_TRIM =
+  /* glass-sidebar is built to be a whole sidebar: a brand row, a search
+     box, and padding to stand them off its own edges. Nested inside our
+     panel it supplies none of those, so what's left is 20px of empty
+     space between the project name and the first row. The header is
+     hidden outright and the list's top padding zeroed, which puts the
+     first row the same distance below the switcher as the rail's. */
+  "[&_[data-slot=sidebar-header]]:hidden " +
+  "[&_[data-slot=sidebar-scroll]]:px-0 [&_[data-slot=sidebar-scroll]]:pt-0 " +
+  "[&_nav]:pt-0 [&_ul]:pl-3";
+
+/* A Feature's secondary pages are identified by route, not by an id of
+   their own, so the rail gets a namespaced one — "sec:/vps/ssh-keys" —
+   that can't collide with a page id. */
+function secondaryId(path: string) {
+  return `sec:${path}`;
+}
+
 /* ------------------------------------------------------------------ *
  * Sidebar
  * ------------------------------------------------------------------ */
@@ -70,7 +107,6 @@ export function Sidebar({
   onNavigateMain,
   onSelectDetailPage,
   onSelectSecondary,
-  onSelectAllPlans,
   onLogOut,
 }: {
   collapsed?: boolean;
@@ -79,11 +115,8 @@ export function Sidebar({
   onNavigateMain: (id: string) => void;
   onSelectDetailPage: (id: string) => void;
   onSelectSecondary?: (path: string) => void;
-  onSelectAllPlans: () => void;
   onLogOut: () => void;
 }) {
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
-  const [activeChild, setActiveChild] = useState<string | null>(null);
   const [logOutConfirmOpen, setLogOutConfirmOpen] = useState(false);
 
   // Which Project is "active" — shown at the top of the sidebar and read
@@ -103,8 +136,17 @@ export function Sidebar({
      menu up in the Topbar. Yourself by default, at which point nothing
      below is filtered at all. */
   const { viewAsGroup, allowedProjectIds, allowsFeature, allowsManage } = useAccess();
+  /* Which chrome to draw the same nav in — chosen on the Settings page,
+     kept per browser. Only the list rendering differs; the brand, the
+     switcher, the dialogs and every handler below are shared. */
+  const { style } = useSidebarStyle();
   const visibleFeatures = FEATURES.filter((f) => allowsFeature(f.id));
-  const visibleManage = MANAGE_NAV.filter((m) => allowsManage(m.id as ManageId));
+  const visibleManage = MANAGE_NAV.filter(
+    /* Settings is a preference of this browser's, not of the
+       organization, so no policy gates it; every other row here is one
+       of the ManageIds a policy grants. */
+    (m) => m.id === "settings" || allowsManage(m.id as ManageId)
+  );
 
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectSearch, setProjectSearch] = useState("");
@@ -126,43 +168,151 @@ export function Sidebar({
     p.name.toLowerCase().includes(projectSearch.trim().toLowerCase())
   );
 
-  // Only a Feature's own detail page (reached via "View List"/a resource
-  // child, e.g. Storage's "Buckets") forces the sidebar open — expand that
-  // group and highlight its resource child. Any other route (Home,
-  // Wallet, Billing Subscription, Dashboard, Planning, …) clears it, so
-  // exactly one sidebar row — the one matching the current route — ever
-  // reads as active at a time, instead of a stale Feature group staying
-  // lit after you've navigated away from it.
-  useEffect(() => {
-    const detailFeature = FEATURES.find((f) => f.id === page);
-    if (detailFeature) {
-      setOpenGroup(detailFeature.id);
-      const matchedSecondary = detailFeature.secondaryNav?.find(
-        (n) => pathname && pathname.startsWith(n.path)
-      );
-      setActiveChild(matchedSecondary ? matchedSecondary.label : detailFeature.resourceListLabel);
-    } else {
-      setOpenGroup(null);
-      setActiveChild(null);
-    }
-  }, [page, pathname]);
+  /* One description of the nav, from which the rail's items, the
+     collapsed icon list and the click handlers are all derived — three
+     readings of one list rather than three lists that drift.
 
-  // Clicking a Feature's own row opens that feature's page, and marks
-  // both the group and its resource child active — so the whole path
-  // you're on reads as selected.
-  function selectFeature(item: any) {
-    setOpenGroup(item.id);
-    setActiveChild(item.resourceListLabel);
-    onSelectDetailPage(item.id);
+     A Feature's own row goes to its resource list (VPS → Instances), so
+     the list isn't repeated as a child; what sits under it, one indent
+     in, are the pages that stand beside that list — VPS's SSH Keys,
+     Database's Backups. */
+  type RailRow = {
+    id: string;
+    label: string;
+    Icon?: NavIconComponent;
+    depth?: number;
+    onSelect: () => void;
+  };
+  type RailEntry = { heading: string } | RailRow;
+
+  /* Two rails, because the sidebar answers two different questions.
+     The first is everything the Project switcher above it governs; the
+     second is the account itself, which no project owns. Splitting
+     them means the dashed line stops where the scope does instead of
+     running straight through the boundary. */
+  const projectEntries: RailEntry[] = [
+    ...PROJECT_NAV.map((item) => ({
+      id: item.id,
+      label: item.label,
+      Icon: item.icon,
+      onSelect: () => onNavigateMain(item.id),
+    })),
+    ...(visibleFeatures.length > 0 ? [{ heading: "Cloud Service" }] : []),
+    ...visibleFeatures.flatMap((feature): RailRow[] => [
+      {
+        id: feature.id,
+        label: feature.navLabel,
+        Icon: feature.icon,
+        onSelect: () => onSelectDetailPage(feature.id),
+      },
+      ...(feature.secondaryNav ?? []).map((nav) => ({
+        id: secondaryId(nav.path),
+        label: nav.label,
+        depth: 1,
+        onSelect: () => onSelectSecondary?.(nav.path),
+      })),
+    ]),
+  ];
+
+  const accountEntries: RailEntry[] = [
+    { heading: "Manage" },
+    ...visibleManage.map((item) => ({
+      id: item.id,
+      label: item.label,
+      Icon: item.icon,
+      onSelect: () => onNavigateMain(item.id),
+    })),
+    {
+      id: "logout",
+      label: "Log out",
+      Icon: Power,
+      onSelect: () => setLogOutConfirmOpen(true),
+    },
+  ];
+
+  const railActions = new Map(
+    [...projectEntries, ...accountEntries]
+      .filter((e): e is RailRow => !("heading" in e))
+      .map((row) => [row.id, row.onSelect])
+  );
+
+  function isRow(entry: RailEntry): entry is RailRow {
+    return !("heading" in entry);
   }
 
-  // Clicking one of a Feature's secondary rows (e.g. VPS's "Snapshots")
-  // navigates straight to that row's own top-level route.
-  function selectSecondary(item: any, nav: { label: string; path: string }) {
-    setOpenGroup(item.id);
-    setActiveChild(nav.label);
-    onSelectSecondary?.(nav.path);
+  /* Collapsed there's no label to hook a rail into, so each row is just
+     its icon. A secondary page has no icon of its own, so it shows the
+     dot the rail would otherwise have put beside it. */
+  function renderCollapsedRow(row: RailRow) {
+    const isActive = activeRailId === row.id;
+    return (
+      <li key={row.id}>
+        <button
+          type="button"
+          onClick={row.onSelect}
+          aria-current={isActive ? "page" : undefined}
+          title={row.label}
+          className={
+            menuButtonBase +
+            " justify-center p-0 " +
+            (isActive ? menuButtonActive : menuButtonInactive)
+          }
+        >
+          {row.Icon ? (
+            <row.Icon className="h-4 w-4 shrink-0" animateOnHover animateOnTap />
+          ) : (
+            <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
+          )}
+        </button>
+      </li>
+    );
   }
+
+  function toRailItems(entries: RailEntry[]): (RailNavItem | RailNavHeading)[] {
+    return entries.map((entry) =>
+      "heading" in entry
+        ? entry
+        : {
+            id: entry.id,
+            label: entry.label,
+            depth: entry.depth,
+            icon: entry.Icon ? <entry.Icon /> : entry.depth ? <SubRowGlyph /> : undefined,
+          }
+    );
+  }
+
+  /* The contour sidebar takes the same flat list, minus `depth` — its
+     outline wraps a row rather than running beside one, so an indent
+     would push the label away from the outline that frames it. It gets
+     the sub-page's parent as a keyword instead, so searching "vps"
+     still turns up SSH Keys. */
+  function toGlassItems(entries: RailEntry[]) {
+    let parent = "";
+    return entries.map((entry) => {
+      if ("heading" in entry) return entry;
+      if (entry.depth)
+        return { id: entry.id, label: entry.label, keywords: parent, icon: <SubRowGlyph /> };
+      parent = entry.label;
+      return {
+        id: entry.id,
+        label: entry.label,
+        /* Bare, as the rail's are: the row plays the gesture when it
+           lights up, so an icon that also animated on its own hover
+           would fire a second time for the last 16px of the row. */
+        icon: entry.Icon ? <entry.Icon /> : undefined,
+      };
+    });
+  }
+
+  /* Which row the rail hooks into. A Feature's secondary page (VPS's
+     Snapshots) wins over the Feature itself, since `page` is still the
+     Feature's id while you're on one. Home lives outside the rail, so
+     there it matches nothing and the hook rests at the top. */
+  const detailFeature = FEATURES.find((f) => f.id === page);
+  const matchedSecondary = detailFeature?.secondaryNav?.find(
+    (n) => pathname && pathname.startsWith(n.path)
+  );
+  const activeRailId = matchedSecondary ? secondaryId(matchedSecondary.path) : (page ?? "home");
 
   const menuButtonBase =
     "flex h-8 w-full items-center gap-2 rounded-lg p-2 text-sm " +
@@ -173,46 +323,36 @@ export function Sidebar({
   const menuButtonActive =
     "bg-[#EFF6FF] font-medium text-[#1C75BC] dark:bg-zinc-900 dark:text-[#6FA8D8]";
 
-  return (
-    <aside
-      className={
-        "flex shrink-0 flex-col border-r border-zinc-200 bg-[#fafafa] " +
-        "dark:border-zinc-800 dark:bg-zinc-950 " +
-        "motion-safe:transition-[width] motion-safe:duration-200 " +
-        (collapsed ? "w-[72px]" : "w-[254px]")
-      }
-    >
-      {/* Brand — icon badge + wordmark, per Figma's Sidebar component
-          (node 286:732), rather than the text-only Logo atom used on
-          marketing/log-out screens whose own Figma exports are plain text. */}
-      <div
-        className={
-          "flex h-16 items-center gap-2 " +
-          (collapsed ? "justify-center" : "px-4")
-        }
-      >
-        <img src={logoIcon} alt="" className="h-8 w-8 shrink-0" />
-        {!collapsed && (
-          <span className="text-sm text-zinc-950 dark:text-zinc-50">Cloud+</span>
-        )}
-      </div>
-
-      <nav className="scrollbar-none flex flex-1 flex-col overflow-y-auto px-3 pb-4">
-        {/* Project label — a plain static header, same as Feature/Manage. */}
-        <div
+  // Home, the project rows and the Manage rows are the same button with
+  // a different label, so they share one renderer rather than three
+  // copies that drift apart.
+  function renderNavRow(item: NavItem) {
+    const isActive = page === item.id;
+    return (
+      <li key={item.id}>
+        <button
+          type="button"
+          onClick={() => onNavigateMain(item.id)}
+          aria-current={isActive ? "page" : undefined}
+          title={collapsed ? item.label : undefined}
           className={
-            "flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
-            (collapsed ? "justify-center px-0" : "px-2")
+            menuButtonBase +
+            " " +
+            (collapsed ? "justify-center p-0 " : "") +
+            (isActive ? menuButtonActive : menuButtonInactive)
           }
         >
-          <span>{collapsed ? "···" : "Project"}</span>
-        </div>
+          <item.icon className="h-4 w-4 shrink-0" animateOnHover animateOnTap />
+          {!collapsed && <span>{item.label}</span>}
+        </button>
+      </li>
+    );
+  }
 
-        {/* Project switcher. Acting as an organization it still
-            switches — but only between the projects that organization
-            was granted, because the Feature list below is filtered per
-            project and the ones it holds nothing on aren't yours to
-            stand in. */}
+  /* Both the panelled sidebars and the classic one open the same
+     switcher and the same dialogs, so it's built once here rather
+     than duplicated per chrome. */
+  const projectSwitcher = (
         <DropdownMenu
           open={projectMenuOpen}
           onOpenChange={(open) => {
@@ -247,7 +387,7 @@ export function Sidebar({
                 </span>
               )}
               {!collapsed && (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
               )}
             </button>
           </DropdownMenuTrigger>
@@ -343,199 +483,164 @@ export function Sidebar({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+);
 
-        {/* Primary */}
-        <ul className="space-y-0.5">
-          {MAIN_NAV.map((item) => {
-            const isActive = page === item.id;
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => onNavigateMain(item.id)}
-                  aria-current={isActive ? "page" : undefined}
-                  title={collapsed ? item.label : undefined}
-                  className={
-                    menuButtonBase +
-                    " " +
-                    (collapsed ? "justify-center p-0 " : "") +
-                    (isActive ? menuButtonActive : menuButtonInactive)
-                  }
-                >
-                  <item.icon className="h-4 w-4 shrink-0" animateOnHover animateOnTap />
-                  {!collapsed && <span>{item.label}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-
-        {/* Feature group label — a plain static header, not an action.
-            Hidden outright when an organization reaches no service
-            here, rather than labelling an empty list. */}
-        {visibleFeatures.length > 0 && (
-          <div
-            className={
-              "mt-5 flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
-              (collapsed ? "justify-center px-0" : "px-2")
-            }
-          >
-            <span>{collapsed ? "···" : "Feature"}</span>
-          </div>
+  return (
+    <aside
+      className={
+        "flex shrink-0 flex-col border-r border-zinc-200 bg-[#fafafa] " +
+        "dark:border-zinc-800 dark:bg-zinc-950 " +
+        "motion-safe:transition-[width] motion-safe:duration-200 " +
+        (collapsed ? "w-[72px]" : "w-[254px]")
+      }
+    >
+      {/* Brand — icon badge + wordmark, per Figma's Sidebar component
+          (node 286:732), rather than the text-only Logo atom used on
+          marketing/log-out screens whose own Figma exports are plain text. */}
+      <div
+        className={
+          "flex h-16 items-center gap-2 " +
+          (collapsed ? "justify-center" : "px-4")
+        }
+      >
+        {/* 24px, not 32: beside a 14px wordmark a 32px badge is more
+            than twice its cap height, which reads as an oversized mark
+            rather than a lockup. Collapsed it's the only thing in the
+            row, so it keeps a little more size to stay legible. */}
+        <img
+          src={logoIcon}
+          alt=""
+          className={"shrink-0 " + (collapsed ? "h-7 w-7" : "h-6 w-6")}
+        />
+        {!collapsed && (
+          <span className="text-sm text-zinc-950 dark:text-zinc-50">Cloud+</span>
         )}
+      </div>
 
-        <ul className="space-y-0.5">
-          {visibleFeatures.map((item) => {
-            const isOpen = openGroup === item.id && !collapsed;
-            const children = [
-              { label: item.resourceListLabel, onSelect: () => selectFeature(item) },
-              ...(item.secondaryNav ?? []).map((nav) => ({
-                label: nav.label,
-                onSelect: () => selectSecondary(item, nav),
-              })),
-            ];
-            // The group reads as selected whenever you're somewhere inside
-            // it — which is exactly when a child is marked active.
-            const isFeatureActive = openGroup === item.id && Boolean(activeChild);
-            return (
-              <li key={item.id}>
-                <Collapsible
-                  open={isOpen}
-                  onOpenChange={(o) => setOpenGroup(o ? item.id : null)}
-                >
-                  <CollapsibleTrigger
-                    title={collapsed ? item.navLabel : undefined}
-                    onClick={() => selectFeature(item)}
-                    className={
-                      menuButtonBase +
-                      " " +
-                      (collapsed ? "justify-center p-0 " : "") +
-                      (isFeatureActive ? menuButtonActive : menuButtonInactive)
-                    }
-                  >
-                    <item.icon className="h-4 w-4 shrink-0" animateOnHover animateOnTap />
-                    {!collapsed && (
-                      <>
-                        <span className="flex-1 text-left">{item.navLabel}</span>
-                        <ChevronRight
-                          className={
-                            "h-4 w-4 shrink-0 text-zinc-400 motion-safe:transition-transform " +
-                            (isOpen ? "rotate-90" : "")
-                          }
-                          animateOnHover
-                          animateOnTap
-                        />
-                      </>
-                    )}
-                  </CollapsibleTrigger>
+      <nav className="scrollbar-none flex flex-1 flex-col overflow-y-auto px-3 pb-4">
+        {style === "classic" ? (
+          /* The original chrome — group labels and collapsible
+             services — inside the same two panels the other styles
+             use, so what is grouped with what doesn't change when the
+             style does. */
+          <ClassicNav
+            collapsed={collapsed}
+            page={page}
+            pathname={pathname}
+            homeNav={HOME_NAV}
+            projectNav={PROJECT_NAV}
+            switcher={projectSwitcher}
+            panelClass={PANEL}
+            features={visibleFeatures}
+            manage={visibleManage}
+            onNavigateMain={onNavigateMain}
+            onSelectDetailPage={onSelectDetailPage}
+            onSelectSecondary={onSelectSecondary}
+            onLogOut={() => setLogOutConfirmOpen(true)}
+          />
+        ) : (
+          <>
+          {/* Home stays out of the rail and above it: it belongs to no
+              project and to no service, so it has nothing to hook onto.
+              The left padding matches a rail row's so the labels line
+              up. */}
+          <ul className="space-y-0.5">{HOME_NAV.map(renderNavRow)}</ul>
 
-                  <CollapsibleContent className="overflow-hidden">
-                    <ul className="mt-0.5 ml-[30px] space-y-0.5 border-l border-zinc-200 pl-3 dark:border-zinc-800">
-                      {children.map((child) => {
-                        const isChildActive =
-                          item.id === openGroup && child.label === activeChild;
-                        return (
-                          <li key={child.label}>
-                            <button
-                              type="button"
-                              onClick={child.onSelect}
-                              aria-current={isChildActive ? "page" : undefined}
-                              className={
-                                "w-full rounded-md px-2 py-1.5 text-left text-[13px] " +
-                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C75BC]/40 " +
-                                (isChildActive
-                                  ? "font-medium text-[#1C75BC] dark:text-[#6FA8D8]"
-                                  : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100")
-                              }
-                            >
-                              {child.label}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </CollapsibleContent>
-                </Collapsible>
-              </li>
-            );
-          })}
-        </ul>
+          {/* Two panels, same tint and same treatment, one per scope:
+              what the project you picked governs, and what the account
+              does. Faint enough to group without competing with the rail
+              drawn inside it. */}
+          <div className={PANEL + " mt-4"}>
+            {/* The switcher stands where a "Project" heading used to:
+                the name of the project IS the label for everything under
+                it, so a word saying "Project" above it only repeated
+                itself. */}
 
-        {/* Manage group label — a plain static header, not an action. */}
-        <div
-          className={
-            "mt-5 flex h-8 w-full items-center text-xs text-zinc-900/70 dark:text-zinc-50/70 " +
-            (collapsed ? "justify-center px-0" : "px-2")
-          }
-        >
-          <span>{collapsed ? "···" : "Manage"}</span>
-        </div>
+            {/* Project switcher. Acting as an organization it still
+                switches — but only between the projects that organization
+                was granted, because the Feature list below is filtered per
+                project and the ones it holds nothing on aren't yours to
+                stand in. */}
+            {projectSwitcher}
 
-        <ul className="space-y-0.5">
-          {visibleManage.map((item) => {
-            const isActive = page === item.id;
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => onNavigateMain(item.id)}
-                  aria-current={isActive ? "page" : undefined}
-                  title={collapsed ? item.label : undefined}
+            {collapsed ? (
+              <ul className="mt-2 space-y-0.5">
+                {projectEntries.filter(isRow).map(renderCollapsedRow)}
+              </ul>
+            ) : (
+              /* The nav proper, as a flat rail (afterglow's rail-nav): a
+                 dashed line runs its length, a solid one hooks into the
+                 row you're on, and a quieter one reaches toward whatever
+                 you're pointing at. The component takes a flat list, so
+                 the Feature groups no longer collapse — every service's
+                 own pages are simply always on show, one indent in. */
+              style === "contour" ? (
+                /* Afterglow's glass-sidebar: one continuous outline that
+                   opens around the row under the pointer and flows back
+                   to the selection when you leave. Its own filter is
+                   off: the list is a dozen rows under a switcher that
+                   already narrows them. */
+                <GlassSidebar
                   className={
-                    menuButtonBase +
-                    " " +
-                    (collapsed ? "justify-center p-0 " : "") +
-                    (isActive ? menuButtonActive : menuButtonInactive)
+                    "mt-3 min-h-0 w-full max-w-none rounded-xl border-0 bg-transparent shadow-none backdrop-blur-none " +
+                    GLASS_TRIM
                   }
-                >
-                  <item.icon className="h-4 w-4 shrink-0" animateOnHover animateOnTap />
-                  {!collapsed && <span>{item.label}</span>}
-                </button>
-              </li>
-            );
-          })}
+                  aria-label="Project"
+                  header={<></>}
+                  searchable={false}
+                    items={toGlassItems(projectEntries)}
+                  value={activeRailId}
+                  onValueChange={(id) => railActions.get(id)?.()}
+                />
+              ) : (
+                <RailNav
+                  className="mt-3"
+                  aria-label="Project"
+                  items={toRailItems(projectEntries)}
+                  value={activeRailId}
+                  onValueChange={(id) => railActions.get(id)?.()}
+                />
+              )
+            )}
+          </div>
 
-          <li>
-            <button
-              type="button"
-              onClick={() => setLogOutConfirmOpen(true)}
-              title={collapsed ? "Log out" : undefined}
-              className={menuButtonBase + " " + (collapsed ? "justify-center p-0 " : "") + menuButtonInactive}
-            >
-              <Power className="h-4 w-4 shrink-0" animateOnHover animateOnTap />
-              {!collapsed && <span>Log out</span>}
-            </button>
-          </li>
-        </ul>
-
-        {/* Upsell card */}
-        <div className="flex flex-1 flex-col justify-end">
-          {!collapsed && (
-            <div className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-blue-500/10 px-4 py-6 text-center dark:bg-zinc-900">
-              <SidebarIllustration />
-
-              <div className="flex flex-col items-center gap-4">
-                <div>
-                  <p className="text-base font-bold leading-6 text-zinc-900 dark:text-zinc-50">
-                    Grab Plan Now
-                  </p>
-                  <p className="mx-auto mt-1 max-w-[139px] text-xs leading-4 text-zinc-500 dark:text-zinc-400">
-                    Access our service subscribes now
-                  </p>
-                </div>
-
-                <Button
-                  variant="brand"
-                  onClick={onSelectAllPlans}
-                  className="h-9 px-4 text-sm shadow-sm"
-                >
-                  Subscribe Plan
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+          {/* The account panel follows straight on — same tint, so the
+              two read as siblings rather than one being chrome for the
+              other. Collapsed there's no label to hook a rail into, so
+              every row falls back to a centred icon. */}
+          <div className={PANEL + " mt-3"}>
+            {collapsed ? (
+              <ul className="space-y-0.5">
+                {accountEntries.filter(isRow).map(renderCollapsedRow)}
+              </ul>
+            ) : (
+              style === "contour" ? (
+                <GlassSidebar
+                  className={
+                    "min-h-0 w-full max-w-none rounded-xl border-0 bg-transparent shadow-none backdrop-blur-none " +
+                    GLASS_TRIM
+                  }
+                  aria-label="Account"
+                  header={<></>}
+                  searchable={false}
+                  items={toGlassItems(accountEntries)}
+                  value={activeRailId}
+                  onValueChange={(id) => railActions.get(id)?.()}
+                />
+              ) : (
+                <RailNav
+                  aria-label="Account"
+                  items={toRailItems(accountEntries)}
+                  value={activeRailId}
+                  onValueChange={(id) => railActions.get(id)?.()}
+                />
+              )
+            )}
+          </div>
+          </>
+        )}
       </nav>
+
 
       <ConfirmDialog
         open={logOutConfirmOpen}
