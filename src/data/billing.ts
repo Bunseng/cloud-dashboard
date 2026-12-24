@@ -52,6 +52,16 @@ export interface BillingRecord {
   // Active subscription) "when it bills again next."
   periodStart: string;
   renewsOn: string;
+  /* A subscription is bought for one project, not for the account at
+     large — a Project's id from projects.ts. Stored as a plain id
+     rather than importing Project here, so this module stays the leaf
+     it is and the page resolves the name. */
+  projectId: string;
+  /* Who the charge is assigned to — a CLOUD_USERS cloudId from
+     groups.ts. Not necessarily the account owner: a team can split
+     which member answers for which subscription's payment, which is
+     what the "Assigned to" column on the Billing page reports. */
+  payerCloudId: string;
 }
 
 export interface InvoiceRecord {
@@ -123,6 +133,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Jan 2, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-web",
+    payerCloudId: "CLD-10235",
   },
   {
     id: "bill-runapp-1",
@@ -135,6 +147,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Mar 10, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-web",
+    payerCloudId: "CLD-10235",
   },
   {
     id: "bill-runapp-2",
@@ -147,6 +161,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Apr 5, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-web",
+    payerCloudId: "CLD-10234",
   },
   {
     id: "bill-runapp-3",
@@ -159,6 +175,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Feb 18, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-api",
+    payerCloudId: "CLD-10236",
   },
   {
     id: "bill-database-1",
@@ -171,6 +189,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Jan 15, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-api",
+    payerCloudId: "CLD-10236",
   },
   {
     id: "bill-database-2",
@@ -183,6 +203,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Jan 20, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-worker",
+    payerCloudId: "CLD-10237",
   },
   {
     id: "bill-database-3",
@@ -195,6 +217,8 @@ export const BILLING_RECORDS: BillingRecord[] = [
     subscribedSince: "Feb 1, 2026",
     periodStart: "Jul 2, 2026",
     renewsOn: "Aug 2, 2026",
+    projectId: "proj-worker",
+    payerCloudId: "CLD-10238",
   },
 ];
 

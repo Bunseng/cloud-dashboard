@@ -27,6 +27,29 @@
     --input: 240 5.9% 90%;
     --ring: 207 74% 42%;
     --radius: 0.5rem;
+    /* The "glow" accent — afterglow's rail-nav and the assistant both
+       read from it. Shipped orange by the registry; repointed at the
+       Cloud+ brand blue so it reads as this product.
+
+       Stored as bare channels, not a hex, so Tailwind can slot an alpha
+       in: `bg-glow/15` and `shadow-glow/40` only work with
+       `rgb(var(--glow-rgb) / <alpha-value>)`. rail-nav's own badge uses
+       bg-glow/15, which silently fell back to solid on a plain hex. */
+    --glow-rgb: 28 117 188;
+    /* Same colour in whole form: glow-avatar's stylesheet feeds --glow
+       straight into color-mix(), which can't take bare channels. */
+    --glow: rgb(28 117 188);
+    /* Surface vars the glass-sidebar and liquid-glass components read.
+       The registry shipped these as v4 @theme tokens; in v3 they live
+       here as plain custom properties, which is all those files use
+       them as — `var(--gloss-highlight)` inside arbitrary values. */
+    --gloss-highlight: rgb(255 255 255 / 0.65);
+    --gloss-depth: rgb(15 23 42 / 0.28);
+    --liquid-rim: rgb(255 255 255 / 0.55);
+    --liquid-edge: rgb(255 255 255 / 0.28);
+    --liquid-glow: rgb(255 255 255 / 0.35);
+    --liquid-shade: rgb(15 23 42 / 0.07);
+    --liquid-shadow: rgb(15 23 42 / 0.16);
   }
 
   .dark {
@@ -49,6 +72,17 @@
     --border: 240 3.7% 15.9%;
     --input: 240 3.7% 15.9%;
     --ring: 207 74% 42%;
+    --glow-rgb: 111 168 216;
+    --glow: rgb(111 168 216);
+    /* Dark mode flips these: the highlight is a faint lift rather than
+       white, and the depth sits darker so the panel still reads raised. */
+    --gloss-highlight: rgb(255 255 255 / 0.08);
+    --gloss-depth: rgb(0 0 0 / 0.6);
+    --liquid-rim: rgb(255 255 255 / 0.14);
+    --liquid-edge: rgb(255 255 255 / 0.07);
+    --liquid-glow: rgb(255 255 255 / 0.09);
+    --liquid-shade: rgb(0 0 0 / 0.25);
+    --liquid-shadow: rgb(0 0 0 / 0.5);
   }
 
   * {

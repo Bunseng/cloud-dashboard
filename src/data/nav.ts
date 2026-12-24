@@ -10,8 +10,9 @@ import { House } from "@/components/animate-ui/icons/house";
 import { Server } from "@/components/animate-ui/icons/server";
 import { Layers } from "@/components/animate-ui/icons/layers";
 import { Users } from "@/components/animate-ui/icons/users";
+import { SettingsIcon } from "@/components/icons/SettingsIcon";
 
-type NavIconComponent = ComponentType<{
+export type NavIconComponent = ComponentType<{
   className?: string;
   animate?: boolean;
   animateOnHover?: boolean;
@@ -53,22 +54,34 @@ export interface Feature {
   secondaryNav?: { label: string; path: string }[];
 }
 
-export const MAIN_NAV: NavItem[] = [
-  { id: "home", label: "Home", icon: House },
+/* The one row that sits above every group label. Home isn't scoped to
+   the project picked below it — it's the way back out of whatever
+   you're in — so it reads wrong as a member of the Project list. */
+export const HOME_NAV: NavItem[] = [{ id: "home", label: "Home", icon: House }];
+
+/* Rows that belong to the project chosen in the switcher above them:
+   Dashboard reads that project's services, and Billing Subscription is
+   what you pay for them. Billing used to sit under Manage with the
+   account-level pages, which buried it — a subscription is something
+   you hold per project, so it belongs next to the project. */
+export const PROJECT_NAV: NavItem[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "billing", label: "Billing Subscription", icon: Receipt },
 ];
 
-/* Sidebar's "Manage" items — account-level pages that aren't tied to one
-   service. Rendered as flat rows inside the Feature section (alongside
-   Storage/Run App/Database) rather than under their own "Manage" label.
-   Payment (saved cards, Business Gold bonus, top up — formerly
-   "Wallet") and Billing Subscription (subscription + invoice history)
-   are separate pages/routes, not tabs of one screen. */
+/* Sidebar's "Manage" items — account-level pages that aren't tied to
+   one project or one service. Payment (saved cards, Business Gold
+   bonus, top up — formerly "Wallet") is the account's money; Billing
+   Subscription moved up to PROJECT_NAV because what you're subscribed
+   to is a property of the project, not of the account. */
 export const MANAGE_NAV: NavItem[] = [
   { id: "payment", label: "Payment", icon: CreditCard },
-  { id: "billing", label: "Billing Subscription", icon: Receipt },
   { id: "api-tokens", label: "API Tokens", icon: Key },
   { id: "groups", label: "Organization", icon: Users },
+  /* Last, and deliberately ungated: Settings holds preferences about
+     this browser, not about the organization, so there is nothing in it
+     an access policy would want to withhold. */
+  { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
 /* One account balance, read by both the Topbar pills and the Billing
@@ -137,10 +150,7 @@ export const FEATURES: Feature[] = [
       { label: "IP Address", path: "/vps/ip-addresses" },
       { label: "SSH Keys", path: "/vps/ssh-keys" },
       { label: "Snapshots", path: "/vps/snapshots" },
-      { label: "Card samples", path: "/vps/card-samples" },
-      // Design sample, not a product page — listed only so the five
-      // Subscribe layouts are one click away while they're being
-      // compared. Delete this row once one of them is picked.
+      { label: "Cloud Configs", path: "/vps/cloud-configs" },
     ],
   },
 ];

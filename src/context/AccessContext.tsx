@@ -54,10 +54,14 @@ const PAGE_FEATURE: Record<string, FeatureId> = {
   database: "database",
   vps: "vps",
 };
+/* Pages an organization only reaches if its policy grants the matching
+   ManageId. Billing is deliberately absent: a subscription list is what
+   the organization you're acting as is paying for, and it reads like
+   Dashboard — always there, whichever organization is selected. Paying
+   (Payment/Top up) is still gated; only looking is not. */
 const PAGE_MANAGE: Record<string, ManageId> = {
   payment: "payment",
   topup: "payment",
-  billing: "billing",
   "api-tokens": "api-tokens",
   groups: "groups",
 };
